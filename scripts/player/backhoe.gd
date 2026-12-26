@@ -149,24 +149,38 @@ func _draw_wheels() -> void:
 	for wheel_x in [-88.0, 83.0]:
 		var center := Vector2(wheel_x, 34.0)
 		draw_circle(center, 37.0, TIRE_COLOR)
+		for tread in range(12):
+			var angle := _wheel_rotation + TAU * float(tread) / 12.0
+			var inner := center + Vector2.RIGHT.rotated(angle) * 31.0
+			var outer := center + Vector2.RIGHT.rotated(angle) * 36.0
+			draw_line(inner, outer, Color("394142"), 3.0, true)
 		draw_circle(center, 20.0, METAL_COLOR)
+		draw_arc(center, 18.0, 0.0, TAU, 32, Color("a5afab"), 2.0, true)
 		draw_circle(center, 8.0, Color("d5d9d6"))
 		for spoke in range(6):
 			var angle := _wheel_rotation + TAU * float(spoke) / 6.0
-			draw_circle(center + Vector2.RIGHT.rotated(angle) * 13.0, 2.5, Color("353b3c"))
+			draw_line(center + Vector2.RIGHT.rotated(angle) * 9.0, center + Vector2.RIGHT.rotated(angle) * 16.0, Color("3c4445"), 2.0, true)
 		for bolt in range(8):
 			var angle := TAU * float(bolt) / 8.0
 			draw_circle(center + Vector2.RIGHT.rotated(angle) * 15.0, 1.6, Color("d9dedb"))
 
 
 func _draw_body() -> void:
+	draw_rect(Rect2(-134.0, -17.0, 246.0, 49.0), Color("303839"))
 	draw_rect(Rect2(-132.0, -15.0, 242.0, 45.0), _body_color)
+	draw_rect(Rect2(-130.0, -13.0, 238.0, 4.0), _body_color.lightened(0.15))
 	draw_rect(Rect2(-128.0, 21.0, 230.0, 10.0), _body_shade)
 	draw_rect(Rect2(-119.0, -34.0, 64.0, 23.0), _body_shade)
 	draw_rect(Rect2(-120.0, -30.0, 54.0, 3.0), Color("f8d36a"))
 	for vent in range(4):
 		var vent_x := -113.0 + float(vent) * 9.0
 		draw_line(Vector2(vent_x, -25.0), Vector2(vent_x, -14.0), Color("3e4542"), 2.0)
+	draw_line(Vector2(-119.0, -9.0), Vector2(-56.0, -9.0), Color("454d4d"), 2.0)
+	draw_line(Vector2(-49.0, -8.0), Vector2(-49.0, 18.0), _body_shade, 2.0)
+	draw_rect(Rect2(-38.0, 10.0, 55.0, 5.0), Color("343d3e"))
+	for stripe in range(5):
+		var stripe_x := -33.0 + float(stripe) * 10.0
+		draw_line(Vector2(stripe_x, 10.0), Vector2(stripe_x + 5.0, 15.0), Color("e0b64b"), 2.0)
 	draw_rect(Rect2(-96.0, -51.0, 9.0, 19.0), Color("515b59"))
 	draw_rect(Rect2(-99.0, -54.0, 15.0, 5.0), Color("424a49"))
 	draw_rect(Rect2(91.0, -24.0, 26.0, 18.0), Color("454d4d"))
@@ -174,6 +188,9 @@ func _draw_body() -> void:
 	draw_rect(Rect2(-130.0, -2.0, 5.0, 12.0), Color("fff0a0"))
 	draw_circle(Vector2(-83.0, -15.0), 4.0, Color("fff0a0"))
 	draw_line(Vector2(-116.0, 8.0), Vector2(102.0, 8.0), Color(1.0, 0.89, 0.5, 0.35), 2.0)
+	draw_circle(Vector2(45.0, -48.0), 3.0, Color("313b3c"))
+	draw_rect(Rect2(52.0, -8.0, 18.0, 5.0), Color("444d4d"))
+	draw_line(Vector2(55.0, -3.0), Vector2(70.0, -3.0), Color("aab2ae"), 2.0)
 
 
 func _draw_cab() -> void:
@@ -184,14 +201,35 @@ func _draw_cab() -> void:
 		Vector2(108.0, -17.0),
 	])
 	draw_colored_polygon(cab, _body_color)
+	var cab_outline := cab.duplicate()
+	cab_outline.append(cab_outline[0])
+	draw_polyline(cab_outline, Color("303839"), 4.0, true)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(23.0, -28.0), Vector2(28.0, -82.0), Vector2(59.0, -82.0), Vector2(60.0, -28.0),
 	]), GLASS_COLOR)
+	draw_rect(Rect2(23.0, -28.0, 37.0, 2.0), Color("354243"))
+	draw_polyline(PackedVector2Array([
+		Vector2(23.0, -28.0), Vector2(28.0, -82.0), Vector2(59.0, -82.0), Vector2(60.0, -28.0),
+	]), Color("354243"), 3.0, true)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(68.0, -82.0), Vector2(79.0, -82.0), Vector2(99.0, -28.0), Vector2(68.0, -28.0),
 	]), Color("63aebb"))
+	draw_polyline(PackedVector2Array([
+		Vector2(68.0, -82.0), Vector2(79.0, -82.0), Vector2(99.0, -28.0), Vector2(68.0, -28.0), Vector2(68.0, -82.0),
+	]), Color("354243"), 3.0, true)
+	draw_line(Vector2(31.0, -74.0), Vector2(49.0, -59.0), Color(0.91, 0.98, 0.96, 0.62), 2.0)
+	draw_line(Vector2(73.0, -75.0), Vector2(89.0, -55.0), Color(0.91, 0.98, 0.96, 0.5), 2.0)
+	draw_rect(Rect2(46.0, -46.0, 8.0, 20.0), Color("3b4444"))
+	draw_line(Vector2(50.0, -30.0), Vector2(43.0, -24.0), Color("30393a"), 3.0, true)
+	draw_arc(Vector2(42.0, -47.0), 8.0, 0.1, PI * 0.9, 16, Color("343d3e"), 2.0, true)
 	draw_rect(Rect2(3.0, -99.0, 86.0, 9.0), _body_shade)
+	draw_rect(Rect2(6.0, -99.0, 78.0, 2.0), _body_color.lightened(0.22))
 	draw_rect(Rect2(66.0, -24.0, 5.0, 68.0), Color("434a4b"))
+	draw_rect(Rect2(102.0, -63.0, 8.0, 5.0), Color("30393a"))
+	draw_line(Vector2(106.0, -61.0), Vector2(115.0, -70.0), Color("424b4c"), 2.0)
+	draw_rect(Rect2(110.0, -74.0, 9.0, 5.0), Color("7fc4cf"))
+	draw_rect(Rect2(73.0, -105.0, 12.0, 7.0), Color("343d3e"))
+	draw_circle(Vector2(79.0, -109.0), 5.0, Color("d84f3f"))
 
 
 func _draw_arm() -> void:

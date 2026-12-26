@@ -39,6 +39,11 @@ func play_dump() -> void:
 	play_tone(46.0, 0.16, -10.0, "square")
 
 
+func play_combo() -> void:
+	play_tone(587.33, 0.08, -12.0, "sine")
+	_play_delayed_tone(783.99, 0.11, -11.0, "sine", 0.07)
+
+
 func play_success() -> void:
 	for index in range(3):
 		var frequencies: Array[float] = [523.25, 659.25, 783.99]

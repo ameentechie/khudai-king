@@ -39,6 +39,7 @@
   "level": "LEVEL",
   "time": "TIME",
   "load": "LOAD",
+  "dig_streak": "DIG STREAK",
   "soil": "SOIL",
   "bucket": "BUCKET",
   "truck": "TRUCK",

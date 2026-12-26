@@ -21,6 +21,7 @@ var _load_label: Label
 var _level_label: Label
 var _timer_label: Label
 var _mission_label: Label
+var _mission_progress: ProgressBar
 var _hint_label: Label
 var _arm_joystick: Control
 var _bucket_joystick: Control
@@ -36,6 +37,7 @@ func _ready() -> void:
 	theme = FONT_THEME.make_theme()
 	_locale = LOCALIZATION.new(language) as RefCounted
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	resized.connect(queue_redraw)
 	var arm_joystick := VirtualJoystickScript.new()
 	_arm_joystick = arm_joystick
 	arm_joystick.caption = str(_locale.call("text", "arm"))
@@ -170,7 +172,40 @@ func _ready() -> void:
 	_mission_label.add_theme_color_override("font_color", Color("fff0cc"))
 	_mission_label.add_theme_font_size_override("font_size", 14)
 	add_child(_mission_label)
+
+	_mission_progress = ProgressBar.new()
+	_mission_progress.min_value = 0.0
+	_mission_progress.max_value = 1.0
+	_mission_progress.step = 0.01
+	_mission_progress.show_percentage = false
+	_mission_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mission_progress.anchor_left = 0.5
+	_mission_progress.anchor_right = 0.5
+	_mission_progress.offset_left = -170.0
+	_mission_progress.offset_right = 170.0
+	_mission_progress.offset_top = 166.0
+	_mission_progress.offset_bottom = 178.0
+	_mission_progress.add_theme_stylebox_override("background", _make_progress_style(Color("1c282b")))
+	_mission_progress.add_theme_stylebox_override("fill", _make_progress_style(Color("d9a632")))
+	add_child(_mission_progress)
 	_emit_controls()
+
+
+func _draw() -> void:
+	if size.x <= 0.0:
+		return
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(0.055, 0.075, 0.08, 0.78)
+	plate.border_color = Color(0.75, 0.63, 0.39, 0.82)
+	plate.set_border_width_all(1)
+	plate.set_corner_radius_all(8)
+	plate.shadow_color = Color(0.0, 0.0, 0.0, 0.25)
+	plate.shadow_size = 4
+	var center_x := size.x * 0.5
+	draw_style_box(plate, Rect2(18.0, 10.0, minf(360.0, size.x * 0.3), 58.0))
+	draw_style_box(plate, Rect2(center_x - 335.0, 10.0, 670.0, 48.0))
+	draw_style_box(plate, Rect2(center_x - 310.0, 64.0, 620.0, 120.0))
+	draw_style_box(plate, Rect2(size.x - 250.0, 18.0, 238.0, 134.0))
 
 
 func set_load_status(soil_left: int, bucket_load: int, bucket_capacity: int, truck_load: int, truck_capacity: int, coins: int) -> void:
@@ -187,6 +222,8 @@ func set_level_status(level_number: int, level_name: String, time_remaining: flo
 		_timer_label.add_theme_color_override("font_color", Color("ff8066") if seconds <= 15 else Color("f5f1e8"))
 	if _mission_label != null:
 		_mission_label.text = mission_status
+	if _mission_progress != null:
+		_mission_progress.value = clampf(float(truck_load) / float(maxi(target, 1)), 0.0, 1.0)
 
 
 func show_result(result: Dictionary, level_number: int = 1, allow_rewarded_ad: bool = false) -> void:
@@ -310,7 +347,34 @@ func _make_drive_button(text: String) -> Button:
 	button.custom_minimum_size = Vector2(104.0, 58.0)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_color", Color("eef0e8"))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.13, 0.18, 0.2, 0.9)
+	normal.border_color = Color("9b8a62")
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(8)
+	normal.shadow_color = Color(0.0, 0.0, 0.0, 0.25)
+	normal.shadow_size = 3
+	button.add_theme_stylebox_override("normal", normal)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color("405157")
+	hover.border_color = Color("d9ae4b")
+	button.add_theme_stylebox_override("hover", hover)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color("8c6d2d")
+	button.add_theme_stylebox_override("pressed", pressed)
 	return button
+
+
+func _make_progress_style(fill_color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill_color
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 0.0
+	style.content_margin_right = 0.0
+	style.content_margin_top = 0.0
+	style.content_margin_bottom = 0.0
+	return style
 
 
 func _on_arm_changed(value: Vector2) -> void:

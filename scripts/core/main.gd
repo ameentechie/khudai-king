@@ -13,6 +13,10 @@ const LEVEL_MANAGER := preload("res://scripts/levels/level_manager.gd")
 const LOCALIZATION := preload("res://scripts/core/localization.gd")
 const PROCEDURAL_AUDIO := preload("res://scripts/core/procedural_audio.gd")
 const SOIL_COLORS := [Color("936d3e"), Color("a07843"), Color("87633b"), Color("9a7444")]
+const STREAK_WINDOW_SECONDS := 1.5
+const STREAK_BLOCKS_PER_REWARD := 6
+const STREAK_REWARD_COINS := 3
+const STREAK_BONUS_CAP := 30
 
 var _backhoe: Node2D
 var _hud: Node
@@ -62,6 +66,7 @@ var _shake_strength := 0.0
 var _audio: Node
 var _combo_blocks := 0
 var _combo_timer := 0.0
+var _combo_bonus_coins := 0
 var _perfect_dumps := 0
 var _horn_cooldown := 0.0
 var _horn_style := "standard"
@@ -181,10 +186,10 @@ func _draw() -> void:
 			sky_color = Color("89c3d2")
 			hill_color = Color("749568")
 			ground_color = Color("765840")
-	for band in range(10):
-		var progress := float(band) / 9.0
+	for band in range(24):
+		var progress := float(band) / 23.0
 		var lower_sky := sky_color.darkened(0.2) if _theme == "night" else sky_color.lightened(0.22)
-		draw_rect(Rect2(0.0, float(band) * 60.0, 1280.0, 62.0), sky_color.lerp(lower_sky, progress))
+		draw_rect(Rect2(0.0, float(band) * 30.0, 1280.0, 32.0), sky_color.lerp(lower_sky, progress))
 	if _theme == "night":
 		for star in range(30):
 			var star_x := float((star * 173 + 39) % 1260)
@@ -205,16 +210,25 @@ func _draw() -> void:
 		Vector2(580.0, 345.0), Vector2(780.0, 440.0), Vector2(1045.0, 320.0),
 		Vector2(1280.0, 420.0), Vector2(1280.0, 590.0), Vector2(0.0, 590.0),
 	]), hill_color)
+	draw_rect(Rect2(0.0, 390.0, 1280.0, 185.0), Color(0.85, 0.89, 0.83, 0.055))
 	_draw_theme_props()
 	if _theme == "night":
 		_draw_work_light()
 	draw_rect(Rect2(0.0, 575.0, 1280.0, 145.0), ground_color)
+	draw_rect(Rect2(0.0, 583.0, 1280.0, 137.0), ground_color.darkened(0.12))
 	draw_line(Vector2(0.0, 575.0), Vector2(1280.0, 575.0), Color("b59462"), 5.0)
+	draw_line(Vector2(0.0, 582.0), Vector2(1280.0, 582.0), Color("4d4133"), 2.0)
+	for stratum in range(4):
+		var stratum_y := 606.0 + float(stratum) * 27.0
+		draw_line(Vector2(0.0, stratum_y), Vector2(1280.0, stratum_y), Color(0.84, 0.72, 0.54, 0.1), 1.0)
 	for pebble in range(50):
 		var pebble_x := float((pebble * 173 + 47) % 1280)
 		var pebble_y := 594.0 + float((pebble * 37) % 115)
 		var pebble_size := 2.0 + float(pebble % 3)
 		draw_circle(Vector2(pebble_x, pebble_y), pebble_size, Color(0.96, 0.81, 0.59, 0.22))
+	if _theme == "rain":
+		_draw_ellipse(Vector2(485.0, 590.0), Vector2(48.0, 7.0), Color(0.43, 0.57, 0.59, 0.28))
+		_draw_ellipse(Vector2(1015.0, 604.0), Vector2(34.0, 5.0), Color(0.43, 0.57, 0.59, 0.22))
 	_draw_truck()
 	_draw_pipes()
 	_draw_soil()
@@ -269,8 +283,15 @@ func _try_scoop(bucket_center: Vector2) -> void:
 
 	_bucket_load += scooped
 	_scoop_cooldown = 0.16
+	var previous_streak_tier := int(_combo_blocks / STREAK_BLOCKS_PER_REWARD)
 	_combo_blocks += scooped
-	_combo_timer = 1.25
+	_combo_timer = STREAK_WINDOW_SECONDS
+	var current_streak_tier := int(_combo_blocks / STREAK_BLOCKS_PER_REWARD)
+	if current_streak_tier > previous_streak_tier:
+		var earned_bonus := mini((current_streak_tier - previous_streak_tier) * STREAK_REWARD_COINS, STREAK_BONUS_CAP - _combo_bonus_coins)
+		if earned_bonus > 0:
+			_combo_bonus_coins += earned_bonus
+			_audio.call("play_combo")
 	_spawn_dig_effect(bucket_center, scooped)
 	_trigger_shake(3.0)
 	_vibrate_on_scoop()
@@ -309,7 +330,12 @@ func _refresh_level_text() -> void:
 		return
 	var level_number := int(_level_data.get("number", 1))
 	var localized_name := str(_locale.call("text", "level_%02d_name" % level_number))
-	_hud.call("set_level_status", level_number, localized_name, _time_remaining, _truck_target, _truck_load, _mission_status())
+	var mission_status := _mission_status()
+	if _combo_blocks > 0:
+		mission_status += " | %s x%d" % [str(_locale.call("text", "dig_streak")), _combo_blocks]
+	if _combo_bonus_coins > 0:
+		mission_status += "  +%d %s" % [_combo_bonus_coins, str(_locale.call("text", "coins"))]
+	_hud.call("set_level_status", level_number, localized_name, _time_remaining, _truck_target, _truck_load, mission_status)
 
 
 func _mission_status() -> String:
@@ -342,6 +368,7 @@ func _apply_level_data() -> void:
 	_perfect_dumps = 0
 	_combo_blocks = 0
 	_combo_timer = 0.0
+	_combo_bonus_coins = 0
 	var pipe_data: Variant = _level_data.get("pipes", [])
 	_pipes = pipe_data if pipe_data is Array else []
 	_treasure_cell = Vector2i(int(_special_object.get("cell_x", -1)), int(_special_object.get("cell_y", -1)))
@@ -395,6 +422,7 @@ func _finish_level() -> void:
 	var elapsed := _time_limit - _time_remaining
 	var bonus_coins := _treasure_bonus if _treasure_found else 0
 	bonus_coins += _perfect_dumps * 5
+	bonus_coins += _combo_bonus_coins
 	var result: Dictionary = _level_manager.call("finish_level", _level_data, elapsed, _truck_load, bonus_coins, _is_mission_complete())
 	_hud.call("show_result", result, int(_level_data.get("number", 1)), OS.has_feature("android"))
 	level_finished.emit(result)
@@ -481,38 +509,89 @@ func _draw_soil() -> void:
 		var cell: Vector2i = cell_key
 		var cell_position := Vector2(_soil_left + float(cell.x) * _block_width, _soil_top + float(cell.y) * _block_height)
 		var color_index := (cell.x * 3 + cell.y * 2) % _soil_colors.size()
-		var block_color: Color = _soil_colors[color_index]
-		draw_rect(Rect2(cell_position, Vector2(_block_width - 1.0, _block_height - 1.0)), block_color)
-		draw_line(cell_position + Vector2(1.0, 1.0), cell_position + Vector2(_block_width - 2.0, 1.0), block_color.lightened(0.16), 2.0)
-		draw_line(cell_position + Vector2(1.0, 1.0), cell_position + Vector2(1.0, _block_height - 2.0), block_color.lightened(0.1), 1.0)
-		draw_rect(Rect2(cell_position, Vector2(_block_width - 1.0, _block_height - 1.0)), Color("674a2f"), false, 1.0)
+		var depth := float(cell.y) / maxf(float(_soil_rows - 1), 1.0)
+		var block_color: Color = (_soil_colors[color_index] as Color).darkened(depth * 0.12)
+		var block_size := Vector2(_block_width - 1.0, _block_height - 1.0)
+		draw_rect(Rect2(cell_position, block_size), Color("41352c"))
+		draw_rect(Rect2(cell_position + Vector2(1.0, 1.0), block_size - Vector2(2.0, 2.0)), block_color)
+		draw_line(cell_position + Vector2(2.0, 2.0), cell_position + Vector2(_block_width - 3.0, 2.0), block_color.lightened(0.2), 2.0)
+		draw_line(cell_position + Vector2(2.0, 3.0), cell_position + Vector2(2.0, _block_height - 3.0), block_color.lightened(0.1), 1.0)
+		draw_line(cell_position + Vector2(2.0, _block_height - 2.0), cell_position + Vector2(_block_width - 2.0, _block_height - 2.0), block_color.darkened(0.28), 2.0)
+		var surface_seed := cell.x * 31 + cell.y * 17
+		if surface_seed % 3 == 0:
+			draw_line(cell_position + Vector2(9.0, 8.0), cell_position + Vector2(13.0, 12.0), block_color.darkened(0.2), 1.0)
+		if surface_seed % 5 == 0:
+			draw_circle(cell_position + Vector2(21.0, 7.0), 1.2, block_color.lightened(0.16))
 
 
 func _draw_truck() -> void:
 	var truck_offset := _truck_position - Vector2(155.0, 448.0)
 	_draw_ellipse(Vector2(309.0, 548.0) + truck_offset, Vector2(166.0, 9.0), Color(0.12, 0.11, 0.09, 0.28))
-	draw_rect(Rect2(Vector2(166.0, 478.0) + truck_offset, Vector2(224.0, 68.0)), Color("c65f3e"))
-	draw_rect(Rect2(Vector2(166.0, 478.0) + truck_offset, Vector2(224.0, 68.0)), Color("754235"), false, 3.0)
-	draw_rect(Rect2(Vector2(155.0, 462.0) + truck_offset, Vector2(244.0, 18.0)), Color("e5ad55"))
-	draw_rect(Rect2(Vector2(377.0, 478.0) + truck_offset, Vector2(92.0, 68.0)), Color("c65f3e"))
+	draw_rect(Rect2(Vector2(179.0, 531.0) + truck_offset, Vector2(218.0, 15.0)), Color("30383a"))
+	draw_line(Vector2(183.0, 536.0) + truck_offset, Vector2(391.0, 536.0) + truck_offset, Color("7c8784"), 3.0)
+	draw_rect(Rect2(Vector2(166.0, 478.0) + truck_offset, Vector2(224.0, 68.0)), Color("713e32"))
+	draw_rect(Rect2(Vector2(169.0, 481.0) + truck_offset, Vector2(218.0, 61.0)), Color("ad593d"))
+	draw_rect(Rect2(Vector2(171.0, 484.0) + truck_offset, Vector2(211.0, 5.0)), Color("d27a53"))
+	draw_rect(Rect2(Vector2(166.0, 478.0) + truck_offset, Vector2(224.0, 68.0)), Color("563a32"), false, 3.0)
+	for rib in range(7):
+		var rib_x := 178.0 + float(rib) * 30.0
+		draw_line(Vector2(rib_x, 497.0) + truck_offset, Vector2(rib_x, 531.0) + truck_offset, Color("783f32"), 3.0)
+		draw_line(Vector2(rib_x + 3.0, 498.0) + truck_offset, Vector2(rib_x + 3.0, 528.0) + truck_offset, Color(0.96, 0.68, 0.48, 0.34), 1.0)
+		draw_circle(Vector2(rib_x + 8.0, 490.0) + truck_offset, 1.8, Color("e2b391"))
+		draw_circle(Vector2(rib_x + 8.0, 535.0) + truck_offset, 1.8, Color("e2b391"))
+	draw_rect(Rect2(Vector2(155.0, 462.0) + truck_offset, Vector2(244.0, 18.0)), Color("394345"))
+	draw_rect(Rect2(Vector2(159.0, 464.0) + truck_offset, Vector2(235.0, 5.0)), Color("adb5ae"))
+	draw_rect(Rect2(Vector2(157.0, 470.0) + truck_offset, Vector2(240.0, 7.0)), Color("c47b4c"))
+	draw_rect(Rect2(Vector2(159.0, 464.0) + truck_offset, Vector2(5.0, 80.0)), Color("606c6a"))
+	draw_rect(Rect2(Vector2(379.0, 478.0) + truck_offset, Vector2(89.0, 68.0)), Color("874733"))
+	var cab_points := PackedVector2Array([
+		Vector2(388.0, 478.0) + truck_offset, Vector2(406.0, 448.0) + truck_offset,
+		Vector2(453.0, 448.0) + truck_offset, Vector2(469.0, 478.0) + truck_offset,
+	])
+	draw_colored_polygon(cab_points, Color("c26b42"))
+	cab_points.append(cab_points[0])
+	draw_polyline(cab_points, Color("563a32"), 3.0, true)
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(388.0, 478.0) + truck_offset, Vector2(406.0, 448.0) + truck_offset, Vector2(453.0, 448.0) + truck_offset,
-		Vector2(469.0, 478.0) + truck_offset,
-	]), Color("d87849"))
-	draw_rect(Rect2(Vector2(407.0, 453.0) + truck_offset, Vector2(37.0, 22.0)), Color("8fc8d0"))
-	draw_rect(Rect2(Vector2(407.0, 453.0) + truck_offset, Vector2(37.0, 22.0)), Color("304c4d"), false, 2.0)
-	draw_rect(Rect2(Vector2(394.0, 481.0) + truck_offset, Vector2(64.0, 4.0)), Color("f0bd70"))
-	draw_rect(Rect2(Vector2(174.0, 492.0) + truck_offset, Vector2(206.0, 5.0)), Color(0.35, 0.19, 0.12, 0.35))
-	draw_circle(Vector2(224.0, 548.0) + truck_offset, 27.0, Color("292d2e"))
-	draw_circle(Vector2(224.0, 548.0) + truck_offset, 12.0, Color("aeb5b2"))
-	draw_circle(Vector2(355.0, 548.0) + truck_offset, 27.0, Color("292d2e"))
-	draw_circle(Vector2(355.0, 548.0) + truck_offset, 12.0, Color("aeb5b2"))
+		Vector2(407.0, 453.0) + truck_offset, Vector2(438.0, 453.0) + truck_offset,
+		Vector2(438.0, 475.0) + truck_offset, Vector2(402.0, 475.0) + truck_offset,
+	]), Color("6c9da2"))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(444.0, 453.0) + truck_offset, Vector2(451.0, 453.0) + truck_offset,
+		Vector2(464.0, 475.0) + truck_offset, Vector2(444.0, 475.0) + truck_offset,
+	]), Color("527d83"))
+	draw_line(Vector2(410.0, 455.0) + truck_offset, Vector2(432.0, 455.0) + truck_offset, Color("c1d8d4"), 2.0)
+	draw_line(Vector2(448.0, 456.0) + truck_offset, Vector2(458.0, 472.0) + truck_offset, Color("c1d8d4"), 2.0)
+	draw_rect(Rect2(Vector2(410.0, 478.0) + truck_offset, Vector2(3.0, 42.0)), Color("874733"))
+	draw_line(Vector2(415.0, 493.0) + truck_offset, Vector2(423.0, 493.0) + truck_offset, Color("e7c28b"), 2.0)
+	draw_rect(Rect2(Vector2(461.0, 520.0) + truck_offset, Vector2(17.0, 8.0)), Color("343d3f"))
+	draw_rect(Rect2(Vector2(463.0, 508.0) + truck_offset, Vector2(8.0, 8.0)), Color("f5d37a"))
+	draw_rect(Rect2(Vector2(458.0, 486.0) + truck_offset, Vector2(11.0, 4.0)), Color("87918c"))
+	draw_line(Vector2(457.0, 488.0) + truck_offset, Vector2(467.0, 478.0) + truck_offset, Color("414a4b"), 2.0)
+	draw_rect(Rect2(Vector2(184.0, 539.0) + truck_offset, Vector2(208.0, 8.0)), Color("292f31"))
+	_draw_truck_wheel(Vector2(224.0, 548.0) + truck_offset)
+	_draw_truck_wheel(Vector2(355.0, 548.0) + truck_offset)
 	for index in range(_truck_load):
 		var column := index % 10
 		var row := int(index / 10)
 		var block_position := Vector2(170.0 + float(column) * 21.0, 458.0 - float(row) * 8.0) + truck_offset
-		draw_rect(Rect2(block_position, Vector2(19.0, 8.0)), Color("8e693d"))
-		draw_rect(Rect2(block_position, Vector2(19.0, 8.0)), Color("674a2f"), false, 1.0)
+		draw_rect(Rect2(block_position, Vector2(19.0, 8.0)), Color("4d4033"))
+		draw_rect(Rect2(block_position + Vector2(1.0, 1.0), Vector2(17.0, 6.0)), Color("8a6947"))
+		draw_line(block_position + Vector2(2.0, 2.0), block_position + Vector2(16.0, 2.0), Color("bd9868"), 1.0)
+
+
+func _draw_truck_wheel(center: Vector2) -> void:
+	draw_circle(center, 28.0, Color("202628"))
+	for tread in range(12):
+		var angle := TAU * float(tread) / 12.0
+		var inner := center + Vector2.RIGHT.rotated(angle) * 23.0
+		var outer := center + Vector2.RIGHT.rotated(angle) * 27.0
+		draw_line(inner, outer, Color("394244"), 2.0, true)
+	draw_circle(center, 17.0, Color("4b5758"))
+	draw_circle(center, 12.0, Color("a2aaa5"))
+	draw_circle(center, 6.0, Color("596464"))
+	for bolt in range(6):
+		var angle := TAU * float(bolt) / 6.0
+		draw_circle(center + Vector2.RIGHT.rotated(angle) * 9.0, 1.7, Color("d6d8ce"))
 
 
 func _draw_ellipse(center: Vector2, radii: Vector2, color: Color) -> void:

@@ -90,6 +90,27 @@ func _run() -> void:
 	)
 	game.call("_try_scoop", scoop_point)
 	_check(int(game.get("_bucket_load")) > 0, "bucket collects nearby soil")
+	for attempt in range(6):
+		if int(game.get("_combo_blocks")) >= 6:
+			break
+		var remaining_cells: Array = soil_cells.keys()
+		if remaining_cells.is_empty():
+			break
+		var next_cell: Vector2i = remaining_cells[0]
+		var next_point := Vector2(
+			float(game.get("_soil_left")) + (float(next_cell.x) + 0.5) * float(game.get("_block_width")),
+			float(game.get("_soil_top")) + (float(next_cell.y) + 0.5) * float(game.get("_block_height")),
+		)
+		game.set("_scoop_cooldown", 0.0)
+		game.call("_try_scoop", next_point)
+	_check(int(game.get("_combo_blocks")) >= 6, "quick scoops build a digging streak")
+	_check(int(game.get("_combo_bonus_coins")) == 3, "digging streak awards a bounded coin bonus")
+	var mission_label := game_hud.get("_mission_label") as Label
+	var streak_text := str(game.get("_locale").call("text", "dig_streak"))
+	_check(mission_label.text.contains(streak_text), "digging streak is shown in the localized HUD")
+	game.set("_combo_timer", 0.1)
+	game.call("_process", 0.2)
+	_check(int(game.get("_combo_blocks")) == 0, "digging streak expires after its timer")
 
 	var backhoe := game.get("_backhoe") as Node2D
 	var starting_x := backhoe.position.x
@@ -105,6 +126,9 @@ func _run() -> void:
 	_check(truck_zone.has_point(bucket_point), "raised bucket reaches truck zone")
 	game.call("_dump_into_truck", bucket_point)
 	_check(int(game.get("_truck_load")) > 0, "truck receives the bucket load")
+	game.call("_refresh_level_text")
+	var mission_progress := game_hud.get("_mission_progress") as ProgressBar
+	_check(mission_progress.value > 0.0, "truck delivery updates the mission progress bar")
 
 	app.call("_show_pause")
 	_check(str(app.get("_screen")) == "pause", "pause screen opens")
@@ -118,6 +142,7 @@ func _run() -> void:
 		var locale := LOCALIZATION.new(language) as RefCounted
 		_check(str(locale.call("text", "play")) != "play", "%s strings load" % language)
 		_check(str(locale.call("text", "horn")) != "horn", "%s horn label loads" % language)
+		_check(str(locale.call("text", "dig_streak")) != "dig_streak", "%s streak label loads" % language)
 		_check(bool(locale.call("is_rtl")) == (language == "ar"), "%s direction is set" % language)
 
 	var small_viewport := SubViewport.new()
@@ -169,7 +194,7 @@ func _run() -> void:
 	app.queue_free()
 	await process_frame
 	await create_timer(0.35).timeout
-	print("PASS: 10 level JSON files, menu routes, progression, three-star clear, driving, digging, truck loading, horn controls, pause/resume, four locales, keyboard navigation, responsive results, and save validation")
+	print("PASS: 10 level JSON files, menu routes, progression, driving, streak rewards, digging, truck loading, mission progress, horn controls, pause/resume, four locales, keyboard navigation, responsive results, and save validation")
 	quit(0)
 
 

@@ -12,7 +12,7 @@ The default desktop controls are **A/D** for the arm, **W/S** for the dipper, **
 
 ## Verify the project
 
-Run the headless smoke check with Godot 4.8 to validate the ten level JSON files, menu routes, digging, truck loading, level rewards, pause behavior, keyboard navigation, compact result layouts, save validation, and the four locale dictionaries:
+Run the headless smoke check with Godot 4.8 to validate the ten level JSON files, menu routes, digging streaks and rewards, truck loading and mission progress, level rewards, pause behavior, keyboard navigation, compact result layouts, save validation, and the four locale dictionaries:
 
 ```powershell
 godot --headless --path . --script res://tests/gameplay_smoke.gd
@@ -22,7 +22,7 @@ godot --headless --path . --script res://tests/gameplay_smoke.gd
 
 Dig blocks into the bucket, drive to the truck, lift the arm, then dump the load. The bucket holds 12 blocks and the truck holds 40. Blocks create dust, falling dirt pieces, camera shake, and Android vibration. Each job has a timer and a truck target. Successful jobs award stars and coins. Garage horns can be sounded with the on-screen horn button; each owned horn has a distinct generated tone.
 
-Full bucket dumps award an additional perfect-dump bonus. Procedural UI, digging, dumping, success, and failure sounds are generated at runtime, so the package remains lightweight and requires no copyrighted audio assets.
+Keep scooping within 1.5 seconds to build a digging streak: every six blocks earns 3 bonus coins, up to 30 per job. The HUD shows progress toward the truck target. Full bucket dumps award an additional perfect-dump bonus. Procedural UI, digging, dumping, streak, success, and failure sounds are generated at runtime, so the package remains lightweight and requires no copyrighted audio assets.
 
 ## Included systems
 
