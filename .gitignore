@@ -1,0 +1,18 @@
+# Godot generated files
+.godot/
+.godot_runtime/
+export.cfg
+
+# Local editor and build output
+.vscode/
+.idea/
+build/
+dist/
+android/build/
+android/.build_version
+*.apk
+*.aab
+*.zip
+*.keystore
+*.jks
+*.p12

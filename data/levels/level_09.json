@@ -1,0 +1,17 @@
+{
+  "id": "level_09",
+  "number": 9,
+  "name": "Desert Sand Job",
+  "brief": "Clear the soft desert sand and deliver 26 blocks to the waiting truck.",
+  "theme": "desert",
+  "timer_seconds": 195,
+  "truck_target_blocks": 26,
+  "bucket_capacity_blocks": 12,
+  "truck_capacity_blocks": 40,
+  "next_level_id": "level_10",
+  "stars": { "three_star_min_seconds_remaining": 125, "two_star_min_seconds_remaining": 65 },
+  "coins": { "per_block": 2, "star_bonus": [0, 0, 25, 45] },
+  "terrain": { "start_x": 470, "top_y": 568, "columns": 26, "rows": 7, "block_width": 28, "block_height": 20 },
+  "truck": { "x": 155, "y": 448, "zone_x": 160, "zone_y": 435, "zone_width": 230, "zone_height": 115 },
+  "vehicle_start": { "x": 895, "y": 535 }
+}

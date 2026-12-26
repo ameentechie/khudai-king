@@ -1,0 +1,17 @@
+{
+  "id": "level_08",
+  "number": 8,
+  "name": "Night Work",
+  "brief": "Work under the lamps and load 24 blocks before the shift ends.",
+  "theme": "night",
+  "timer_seconds": 200,
+  "truck_target_blocks": 24,
+  "bucket_capacity_blocks": 12,
+  "truck_capacity_blocks": 40,
+  "next_level_id": "level_09",
+  "stars": { "three_star_min_seconds_remaining": 132, "two_star_min_seconds_remaining": 68 },
+  "coins": { "per_block": 2, "star_bonus": [0, 0, 20, 40] },
+  "terrain": { "start_x": 490, "top_y": 568, "columns": 25, "rows": 7, "block_width": 28, "block_height": 20 },
+  "truck": { "x": 155, "y": 448, "zone_x": 160, "zone_y": 435, "zone_width": 230, "zone_height": 115 },
+  "vehicle_start": { "x": 880, "y": 535 }
+}

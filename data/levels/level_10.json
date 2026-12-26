@@ -1,0 +1,16 @@
+{
+  "id": "level_10",
+  "number": 10,
+  "name": "Big Crowd Challenge",
+  "brief": "The whole neighborhood is watching. Load 32 blocks and make the crowd cheer.",
+  "theme": "crowd",
+  "timer_seconds": 220,
+  "truck_target_blocks": 32,
+  "bucket_capacity_blocks": 12,
+  "truck_capacity_blocks": 40,
+  "stars": { "three_star_min_seconds_remaining": 145, "two_star_min_seconds_remaining": 78 },
+  "coins": { "per_block": 2, "star_bonus": [0, 0, 30, 55] },
+  "terrain": { "start_x": 440, "top_y": 568, "columns": 28, "rows": 7, "block_width": 28, "block_height": 20 },
+  "truck": { "x": 155, "y": 448, "zone_x": 160, "zone_y": 435, "zone_width": 230, "zone_height": 115 },
+  "vehicle_start": { "x": 920, "y": 535 }
+}

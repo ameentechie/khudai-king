@@ -1,0 +1,18 @@
+{
+  "id": "level_05",
+  "number": 5,
+  "name": "Find Buried Treasure",
+  "brief": "Find the buried chest and load at least 12 blocks before time runs out.",
+  "theme": "treasure",
+  "timer_seconds": 180,
+  "truck_target_blocks": 12,
+  "bucket_capacity_blocks": 12,
+  "truck_capacity_blocks": 40,
+  "next_level_id": "level_06",
+  "stars": { "three_star_min_seconds_remaining": 115, "two_star_min_seconds_remaining": 60 },
+  "coins": { "per_block": 2, "star_bonus": [0, 0, 20, 40] },
+  "terrain": { "start_x": 500, "top_y": 568, "columns": 24, "rows": 7, "block_width": 28, "block_height": 20 },
+  "truck": { "x": 155, "y": 448, "zone_x": 160, "zone_y": 435, "zone_width": 230, "zone_height": 115 },
+  "vehicle_start": { "x": 875, "y": 535 },
+  "special_object": { "type": "treasure", "cell_x": 8, "cell_y": 3, "coin_bonus": 60 }
+}

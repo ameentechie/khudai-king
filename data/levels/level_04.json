@@ -1,0 +1,18 @@
+{
+  "id": "level_04",
+  "number": 4,
+  "name": "Pull Out the Stuck Wedding Car",
+  "brief": "Dig the stuck wedding car loose, then deliver 18 blocks to the truck.",
+  "theme": "wedding",
+  "timer_seconds": 180,
+  "truck_target_blocks": 18,
+  "bucket_capacity_blocks": 12,
+  "truck_capacity_blocks": 40,
+  "next_level_id": "level_05",
+  "stars": { "three_star_min_seconds_remaining": 112, "two_star_min_seconds_remaining": 58 },
+  "coins": { "per_block": 2, "star_bonus": [0, 0, 20, 40] },
+  "terrain": { "start_x": 490, "top_y": 568, "columns": 25, "rows": 6, "block_width": 28, "block_height": 20 },
+  "truck": { "x": 155, "y": 448, "zone_x": 160, "zone_y": 435, "zone_width": 230, "zone_height": 115 },
+  "vehicle_start": { "x": 865, "y": 535 },
+  "special_object": { "type": "wedding_car", "x": 650, "y": 534 }
+}
