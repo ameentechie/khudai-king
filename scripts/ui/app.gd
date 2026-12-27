@@ -105,7 +105,10 @@ func _draw_menu_cloud(center: Vector2, scale: float) -> void:
 
 func _draw_menu_backhoe() -> void:
 	var art_scale := minf(size.x / 1280.0, size.y / 720.0) * 0.78
-	draw_set_transform(Vector2(size.x * 0.83, size.y * 0.81), 0.0, Vector2.ONE * art_scale)
+	var mirror_for_rtl := bool(_locale.call("is_rtl"))
+	var loader_x := size.x * 0.17 if mirror_for_rtl else size.x * 0.83
+	var loader_scale := Vector2(-art_scale, art_scale) if mirror_for_rtl else Vector2.ONE * art_scale
+	draw_set_transform(Vector2(loader_x, size.y * 0.81), 0.0, loader_scale)
 	var outline := Color("26383a")
 	var yellow := Color("efb82f")
 	var shade := Color("c8871d")
@@ -199,12 +202,62 @@ func _show_home() -> void:
 	var stack := _center_stack()
 	_add_title(stack, _t("app_title"), 50)
 	_add_label(stack, _t("tagline"), 19, Color("fff1cc"))
-	_add_spacer(stack, 18.0)
+	_add_home_progress(stack)
+	_add_spacer(stack, 3.0)
 	_add_button(stack, _t("play"), _play_selected_level, Vector2(300.0, 58.0), true)
 	_add_button(stack, _t("level_select"), _show_level_select)
 	_add_button(stack, _t("garage"), _show_garage)
 	_add_button(stack, _t("settings"), func() -> void: _show_settings(false))
 	queue_redraw()
+
+
+func _add_home_progress(stack: VBoxContainer) -> void:
+	var selected_level_id := str(_level_manager.call("get_selected_level_id"))
+	var selected_number := int(selected_level_id.get_slice("_", 1)) if selected_level_id.contains("_") else 1
+	var best_stars := 0
+	for level_number in range(1, 11):
+		best_stars += int(_level_manager.call("get_best_stars", "level_%02d" % level_number))
+	var progress_panel := PanelContainer.new()
+	progress_panel.custom_minimum_size = Vector2(0.0, 62.0)
+	progress_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	progress_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.11, 0.15, 0.16, 0.92)
+	panel_style.border_color = Color(0.73, 0.62, 0.39, 0.7)
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(12)
+	panel_style.content_margin_left = 8.0
+	panel_style.content_margin_right = 8.0
+	panel_style.content_margin_top = 6.0
+	panel_style.content_margin_bottom = 6.0
+	progress_panel.add_theme_stylebox_override("panel", panel_style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	progress_panel.add_child(row)
+	_add_home_stat(row, _t("level"), "%02d / 10" % selected_number)
+	_add_home_stat(row, _t("stars"), "%02d / 30" % best_stars)
+	_add_home_stat(row, _t("coins"), str(_level_manager.call("get_coins")))
+	stack.add_child(progress_panel)
+
+
+func _add_home_stat(row: HBoxContainer, caption: String, value: String) -> void:
+	var cell := VBoxContainer.new()
+	cell.alignment = BoxContainer.ALIGNMENT_CENTER
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", 1)
+	var caption_label := Label.new()
+	caption_label.text = caption
+	caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption_label.add_theme_font_size_override("font_size", 11)
+	caption_label.add_theme_color_override("font_color", Color("c7d0cb"))
+	cell.add_child(caption_label)
+	var value_label := Label.new()
+	value_label.text = value
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value_label.add_theme_font_size_override("font_size", 18)
+	value_label.add_theme_color_override("font_color", Color("f5ca4d"))
+	cell.add_child(value_label)
+	row.add_child(cell)
 
 
 func _show_level_select() -> void:
@@ -214,7 +267,8 @@ func _show_level_select() -> void:
 	_add_screen_heading(stack, _t("level_select"))
 	_add_label(stack, "%s: %d" % [_t("coins"), _level_manager.call("get_coins")], 17, Color("fff1cc"))
 	var grid := GridContainer.new()
-	grid.columns = 2
+	var compact_layout := get_viewport_rect().size.x < 950.0
+	grid.columns = 1 if compact_layout else 2
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 10)
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -227,7 +281,8 @@ func _show_level_select() -> void:
 		var stars := int(_level_manager.call("get_best_stars", level_id))
 		var label_text := "%02d  %s" % [index, level_name]
 		label_text += "   %s %d/3" % [_t("stars"), stars] if unlocked else "   %s" % _t("locked")
-		var button := _make_button(label_text, Vector2(410.0, 56.0), false)
+		var level_button_width := minf(410.0, maxf(240.0, get_viewport_rect().size.x - 96.0)) if compact_layout else 410.0
+		var button := _make_button(label_text, Vector2(level_button_width, 56.0), false)
 		button.disabled = not unlocked
 		button.pressed.connect(_start_level.bind(level_id))
 		grid.add_child(button)
@@ -356,6 +411,7 @@ func _start_level(level_id: String) -> void:
 		return
 	_active_level_id = level_id
 	_rewarded_claimed_for_level = false
+	_clear_content()
 	_clear_overlay()
 	_remove_game()
 	_game_container = SubViewportContainer.new()
@@ -564,13 +620,34 @@ func _web_support_enabled() -> bool:
 func _center_stack() -> VBoxContainer:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if size.x >= 960.0:
+		center.anchor_left = 0.04
+		center.anchor_right = 0.53
+		center.offset_left = 0.0
+		center.offset_right = 0.0
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(minf(520.0, maxf(300.0, size.x - 40.0)), 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.055, 0.075, 0.08, 0.84)
+	panel_style.border_color = Color(0.87, 0.68, 0.29, 0.9)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(22)
+	panel_style.content_margin_left = 30.0
+	panel_style.content_margin_right = 30.0
+	panel_style.content_margin_top = 25.0
+	panel_style.content_margin_bottom = 25.0
+	panel_style.shadow_color = Color(0.02, 0.04, 0.04, 0.35)
+	panel_style.shadow_size = 14
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
 	var stack := VBoxContainer.new()
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 12)
 	stack.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(stack)
+	panel.add_child(stack)
 	return stack
 
 
@@ -581,6 +658,8 @@ func _screen_stack() -> VBoxContainer:
 
 func _make_modal_panel() -> PanelContainer:
 	_clear_overlay()
+	var viewport_size := get_viewport_rect().size
+	var panel_width := minf(920.0, maxf(300.0, viewport_size.x - 24.0))
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -594,7 +673,7 @@ func _make_modal_panel() -> PanelContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.custom_minimum_size = Vector2(panel_width, 0.0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color("23343b")
 	style.border_color = Color("e1b34e")
@@ -611,7 +690,7 @@ func _make_modal_panel() -> PanelContainer:
 
 func _modal_stack(panel: PanelContainer) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(870.0, 0.0)
+	scroll.custom_minimum_size = Vector2(maxf(246.0, panel.custom_minimum_size.x - 54.0), maxf(120.0, minf(500.0, get_viewport_rect().size.y - 64.0)))
 	scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_child(scroll)
 	var stack := VBoxContainer.new()
@@ -671,6 +750,8 @@ func _make_button(text: String, button_size: Vector2, primary: bool) -> Button:
 	normal.border_color = Color("f7d777") if primary else Color("66817e")
 	normal.set_border_width_all(2)
 	normal.set_corner_radius_all(10)
+	normal.shadow_color = Color(0.01, 0.02, 0.02, 0.32)
+	normal.shadow_size = 4
 	normal.content_margin_left = 12.0
 	normal.content_margin_right = 12.0
 	normal.content_margin_top = 7.0
@@ -678,13 +759,20 @@ func _make_button(text: String, button_size: Vector2, primary: bool) -> Button:
 	button.add_theme_stylebox_override("normal", normal)
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = Color("ecc64a") if primary else Color("426168")
+	hover.shadow_size = 7
 	button.add_theme_stylebox_override("hover", hover)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color("c28e20") if primary else Color("283c41")
+	pressed.shadow_size = 1
+	pressed.content_margin_top += 2.0
+	button.add_theme_stylebox_override("pressed", pressed)
 	var focus := hover.duplicate() as StyleBoxFlat
 	focus.border_color = Color("fff1a8")
 	focus.set_border_width_all(4)
 	button.add_theme_stylebox_override("focus", focus)
 	button.add_theme_color_override("font_color", Color("20292b") if primary else Color("f5f1e8"))
 	button.add_theme_color_override("font_hover_color", Color("1b2527") if primary else Color("fff5d5"))
+	button.add_theme_color_override("font_pressed_color", Color("20292b") if primary else Color("fff5d5"))
 	return button
 
 

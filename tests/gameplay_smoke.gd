@@ -23,6 +23,7 @@ func _run() -> void:
 	root.add_child(app)
 	await process_frame
 	_check(str(app.get("_screen")) == "splash", "project opens on splash")
+	(app.get("_level_manager") as Node).call("set_selected_level_id", "level_01")
 	var data_manager := LEVEL_MANAGER.new() as Node
 	root.add_child(data_manager)
 	for level_number in range(1, 11):
@@ -40,6 +41,14 @@ func _run() -> void:
 	start_button.pressed.emit()
 	await process_frame
 	_check(str(app.get("_screen")) == "home", "start button opens home")
+	app.call("_change_language", "ar", false)
+	app.call("_show_home")
+	await process_frame
+	var rtl_home_container := app.get_child(app.get_child_count() - 1) as Control
+	_check(rtl_home_container.get_global_rect().position.x > app.size.x * 0.4, "Arabic home card moves to the right side of the loader")
+	app.call("_change_language", "en", false)
+	app.call("_show_home")
+	await process_frame
 	app.call("_show_level_select")
 	_check(str(app.get("_screen")) == "level_select", "level select opens")
 	app.call("_show_garage")
@@ -59,12 +68,16 @@ func _run() -> void:
 	play_button.pressed.emit()
 	await process_frame
 	_check(str(app.get("_screen")) == "game", "play button opens gameplay")
+	_check(_find_button(app, "PLAY") == null, "home buttons are removed when gameplay starts")
+	_check(app.get("_game_container") != null, "gameplay covers the menu after Play")
 
 	var game := app.get("_game") as Node
 	_check(game != null, "gameplay scene exists")
 	var level_data: Dictionary = game.get("_level_data")
 	_check(not level_data.is_empty(), "level JSON loaded")
 	var game_hud: Control = game.get("_hud")
+	var tutorial_dig_text := str(game.get("_locale").call("text", "tutorial_dig"))
+	_check((game_hud.get("_mission_label") as Label).text.contains(tutorial_dig_text), "level one shows a contextual digging tutorial")
 	var horn_button := game_hud.get("_horn_button") as Button
 	_check(horn_button != null, "selected horn has an in-game control")
 	horn_button.pressed.emit()
@@ -72,8 +85,35 @@ func _run() -> void:
 	var horn_cooldown := float(game.get("_horn_cooldown"))
 	horn_button.pressed.emit()
 	_check(is_equal_approx(float(game.get("_horn_cooldown")), horn_cooldown), "horn cooldown prevents repeated triggering")
+	var arm_joystick := game_hud.get("_arm_joystick") as Control
+	var joystick_center := Vector2(arm_joystick.size.x * 0.5, arm_joystick.size.y * 0.44)
+	var joystick_radius := minf(arm_joystick.size.x, arm_joystick.size.y - 24.0) * 0.39
+	var mouse_press := InputEventMouseButton.new()
+	mouse_press.button_index = MOUSE_BUTTON_LEFT
+	mouse_press.pressed = true
+	mouse_press.position = joystick_center + Vector2(joystick_radius * 0.1, 0.0)
+	arm_joystick.call("_gui_input", mouse_press)
+	_check((arm_joystick.get("value") as Vector2).is_zero_approx(), "joystick deadzone filters touch drift")
+	var mouse_drag := InputEventMouseMotion.new()
+	mouse_drag.position = joystick_center + Vector2(joystick_radius, 0.0)
+	arm_joystick.call("_gui_input", mouse_drag)
+	_check(float((arm_joystick.get("value") as Vector2).x) > 0.8, "mouse drag moves the arm joystick")
+	arm_joystick.call("_notification", Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check((arm_joystick.get("value") as Vector2).is_zero_approx(), "app focus loss releases held joystick input")
+	var mouse_release := InputEventMouseButton.new()
+	mouse_release.button_index = MOUSE_BUTTON_LEFT
+	mouse_release.pressed = false
+	arm_joystick.call("_gui_input", mouse_release)
+	_check((arm_joystick.get("value") as Vector2).is_zero_approx(), "joystick releases cleanly")
+	var forward_button := game_hud.get("_forward_button") as Button
+	forward_button.button_down.emit()
+	_check(is_equal_approx(float(game.get("_drive_axis")), 1.0), "drive button engages forward")
+	game_hud.call("_notification", Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(is_zero_approx(float(game.get("_drive_axis"))), "focus loss releases held drive buttons")
+	forward_button.button_up.emit()
 	var level_manager := LEVEL_MANAGER.new() as Node
 	root.add_child(level_manager)
+	level_manager.set("_progress", {"coins": 0, "unlocked_levels": ["level_01"], "level_records": {}})
 	var result: Dictionary = level_manager.call("finish_level", level_data, 1.0, int(level_data.get("truck_target_blocks", 8)))
 	_check(bool(result.get("completed", false)), "level completes at its target")
 	_check(int(result.get("stars", 0)) == 3, "fast clear earns three stars")
@@ -88,8 +128,42 @@ func _run() -> void:
 		float(game.get("_soil_left")) + (float(cell.x) + 0.5) * float(game.get("_block_width")),
 		float(game.get("_soil_top")) + (float(cell.y) + 0.5) * float(game.get("_block_height")),
 	)
+	game.call("_update_scoop_target", scoop_point)
+	_check(game.get("_scoop_target_cell") == cell, "nearest scoop target is highlighted")
 	game.call("_try_scoop", scoop_point)
 	_check(int(game.get("_bucket_load")) > 0, "bucket collects nearby soil")
+	_check(int(game.get("_clean_scoop_bonus_coins")) == 1, "precise scoops earn a small capped bonus")
+	_check(not (game.get("_floating_texts") as Array).is_empty(), "scoops show immediate floating feedback")
+	_check(not (game.get("_particles") as Array).is_empty(), "removed soil creates debris particles")
+	var scoop_backhoe: Node2D = game.get("_backhoe") as Node2D
+	_check(float(scoop_backhoe.get("_bucket_wobble")) > 0.0, "bucket kicks on ground contact")
+	game.call("_try_scoop", Vector2(100.0, 100.0))
+	var missed_feedback: Array = game.get("_floating_texts") as Array
+	_check(not missed_feedback.is_empty() and str((missed_feedback.back() as Dictionary).get("message", "")) == str(game.get("_locale").call("text", "bucket_missed")), "a missed scoop gets a localized, playful hint")
+	_check(float(scoop_backhoe.get("_operator_reaction_time")) > 0.0, "operator reacts when the bucket misses")
+	var flight_particle: Dictionary = {}
+	for particle in game.get("_particles") as Array:
+		if (particle as Dictionary).has("flight_target"):
+			flight_particle = particle
+			break
+	_check(not flight_particle.is_empty(), "soil chunks arc toward the bucket")
+	if not flight_particle.is_empty():
+		var flight_start: Vector2 = flight_particle["flight_start"]
+		var before_flight_position: Vector2 = flight_particle["position"]
+		var before_flight_age := float(flight_particle["age"])
+		game.call("_update_particles", 0.1)
+		var flight_advanced := false
+		for particle in game.get("_particles") as Array:
+			var current_particle: Dictionary = particle
+			if current_particle.has("flight_start") and current_particle["flight_start"] == flight_start:
+				flight_advanced = float(current_particle["age"]) > before_flight_age and not (current_particle["position"] as Vector2).is_equal_approx(before_flight_position)
+				break
+		_check(flight_advanced, "soil chunks advance along their scoop arc")
+	var tutorial_deliver_text := str(game.get("_locale").call("text", "tutorial_deliver"))
+	_check((game_hud.get("_mission_label") as Label).text.contains(tutorial_deliver_text), "tutorial changes after collecting soil")
+	game.call("_refresh_level_text")
+	var clean_scoop_text := str(game.get("_locale").call("text", "clean_scoop"))
+	_check((game_hud.get("_mission_label") as Label).text.contains(clean_scoop_text), "clean scoop count stays visible in the HUD")
 	for attempt in range(6):
 		if int(game.get("_combo_blocks")) >= 6:
 			break
@@ -143,7 +217,45 @@ func _run() -> void:
 		_check(str(locale.call("text", "play")) != "play", "%s strings load" % language)
 		_check(str(locale.call("text", "horn")) != "horn", "%s horn label loads" % language)
 		_check(str(locale.call("text", "dig_streak")) != "dig_streak", "%s streak label loads" % language)
+		_check(str(locale.call("text", "tutorial_dig")) != "tutorial_dig", "%s tutorial text loads" % language)
+		_check(str(locale.call("text", "clean_scoop")) != "clean_scoop", "%s clean scoop label loads" % language)
+		_check(str(locale.call("text", "bucket_missed")) != "bucket_missed", "%s missed scoop hint loads" % language)
+		_check(str(locale.call("text", "coin_one")) != "coin_one", "%s singular coin label loads" % language)
+		_check(str(locale.call("text", "wedding_rescue")) != "wedding_rescue", "%s wedding rescue line loads" % language)
 		_check(bool(locale.call("is_rtl")) == (language == "ar"), "%s direction is set" % language)
+
+	game.set("_theme", "wedding")
+	game.set("_special_object", {"type": "wedding_car", "x": 650.0, "y": 534.0})
+	game.set("_car_blocks_cleared", 4)
+	game.set("_car_freed", false)
+	game.call("_on_block_removed", Vector2i(4, 3), Vector2(650.0, 534.0))
+	_check(bool(game.get("_car_freed")), "wedding rescue frees the car")
+	_check((game.get("_floating_texts") as Array).size() == 1, "wedding rescue gets an uncluttered hero callout")
+	_check((game.get("_particles") as Array).size() >= 28, "wedding rescue bursts confetti")
+
+	var compact_viewport := SubViewport.new()
+	compact_viewport.size = Vector2i(844, 390)
+	root.add_child(compact_viewport)
+	var compact_hud := CONTROL_HUD.new() as Control
+	compact_viewport.add_child(compact_hud)
+	await process_frame
+	compact_hud.call("set_level_status", 4, "Pull Out the Stuck Wedding Car", 180.0, 18, 9, "DIG NEAR THE WEDDING CAR")
+	var compact_left_end := 18.0 + float(compact_hud.get("_left_panel_width"))
+	var compact_center_start := 422.0 - float(compact_hud.get("_center_panel_width")) * 0.5
+	var compact_center_end := 422.0 + float(compact_hud.get("_center_panel_width")) * 0.5
+	var compact_right_start := 844.0 - float(compact_hud.get("_right_panel_width")) - 12.0
+	_check(compact_left_end < compact_center_start and compact_center_end < compact_right_start, "compact landscape HUD keeps the top panels in separate lanes")
+	_check(not bool((compact_hud.get("_hint_label") as Label).visible), "compact touch layout removes the cramped keyboard strip")
+	_check((compact_hud.get("_arm_joystick") as Control).size.x >= 136.0, "compact joystick keeps a usable touch surface")
+	_check((compact_hud.get("_forward_button") as Button).size.x >= 78.0, "compact drive buttons keep readable touch targets")
+	_check(str((compact_hud.get("_load_count_label") as Label).text).ends_with("9/18"), "compact objective meter shows exact truck progress")
+	compact_hud.call("set_language", "ar")
+	await process_frame
+	_check((compact_hud.get("_arm_joystick") as Control).global_position.x < (compact_hud.get("_bucket_joystick") as Control).global_position.x, "Arabic keeps the arm stick on the physical left")
+	_check((compact_hud.get("_reverse_button") as Button).global_position.x < (compact_hud.get("_forward_button") as Button).global_position.x, "Arabic keeps drive buttons in their physical order")
+	_check((compact_hud.get("_pause_button") as Button).global_position.x < 422.0, "Arabic keeps pause beside the left status plate")
+	compact_viewport.queue_free()
+	await process_frame
 
 	var small_viewport := SubViewport.new()
 	small_viewport.size = Vector2i(360, 240)
@@ -155,8 +267,13 @@ func _run() -> void:
 	var result_overlay := responsive_hud.get_child(responsive_hud.get_child_count() - 1) as ColorRect
 	var result_panel := result_overlay.get_child(0).get_child(0) as PanelContainer
 	var result_scroll := result_panel.get_child(0) as ScrollContainer
+	var result_stack := result_scroll.get_child(0) as VBoxContainer
+	var result_star_row := result_stack.get_child(1) as HBoxContainer
+	var result_retry_button := _find_button(responsive_hud, str((responsive_hud.get("_locale") as RefCounted).call("text", "retry_level")))
 	_check(result_panel.custom_minimum_size.x <= 360.0, "result panel fits a narrow viewport")
 	_check(result_scroll.custom_minimum_size.y < 216.0, "result content scrolls within a short viewport")
+	_check(result_star_row.get_child_count() == 3, "results show three clear star slots")
+	_check(result_retry_button != null and result_retry_button.get_theme_stylebox("normal") is StyleBoxFlat, "result actions use the game button style")
 	small_viewport.queue_free()
 	await process_frame
 
@@ -194,7 +311,7 @@ func _run() -> void:
 	app.queue_free()
 	await process_frame
 	await create_timer(0.35).timeout
-	print("PASS: 10 level JSON files, menu routes, progression, driving, streak rewards, digging, truck loading, mission progress, horn controls, pause/resume, four locales, keyboard navigation, responsive results, and save validation")
+	print("PASS: menu and Play transition, Arabic home and control alignment, joystick and drive inputs, compact landscape HUD, load meter, localized missed-scoop reaction, highlighted scoop target, scoop reward, debris arc, bucket recoil, wedding rescue celebration, progression, streak rewards, truck loading, tutorial, horn, pause/resume, locales, result stars and actions, responsive results, and save validation")
 	quit(0)
 
 

@@ -17,6 +17,11 @@ const STREAK_WINDOW_SECONDS := 1.5
 const STREAK_BLOCKS_PER_REWARD := 6
 const STREAK_REWARD_COINS := 3
 const STREAK_BONUS_CAP := 30
+const SCOOP_REACH := 38.0
+const CLEAN_SCOOP_REACH := 13.0
+const CLEAN_SCOOP_COIN_BONUS := 1
+const CLEAN_SCOOP_COIN_CAP := 20
+const CAMERA_SHAKE_OVERSCAN := 24.0
 
 var _backhoe: Node2D
 var _hud: Node
@@ -29,7 +34,11 @@ var _level_data: Dictionary = {}
 var _camera: Camera2D
 var _soil_cells: Dictionary = {}
 var _particles: Array[Dictionary] = []
+var _floating_texts: Array[Dictionary] = []
 var _soil_colors: Array = []
+var _scoop_target_cell := Vector2i(-1, -1)
+var _target_scan_timer := 0.0
+var _target_pulse := 0.0
 var _truck_zone := Rect2(160.0, 435.0, 230.0, 115.0)
 var _truck_position := Vector2(155.0, 448.0)
 var _theme := "learn"
@@ -40,6 +49,7 @@ var _treasure_found := false
 var _treasure_bonus := 0
 var _car_blocks_cleared := 0
 var _car_freed := false
+var _car_freed_age := 0.0
 var _initial_soil_count := 0
 var _rain_phase := 0.0
 var _soil_left := 520.0
@@ -61,6 +71,7 @@ var _bucket_load := 0
 var _truck_load := 0
 var _is_finished := false
 var _scoop_cooldown := 0.0
+var _miss_feedback_cooldown := 0.0
 var _vibration_cooldown := 0.0
 var _shake_strength := 0.0
 var _audio: Node
@@ -68,6 +79,8 @@ var _combo_blocks := 0
 var _combo_timer := 0.0
 var _combo_bonus_coins := 0
 var _perfect_dumps := 0
+var _clean_scoop_bonus_coins := 0
+var _clean_scoops := 0
 var _horn_cooldown := 0.0
 var _horn_style := "standard"
 
@@ -121,13 +134,19 @@ func _process(delta: float) -> void:
 	if _paused:
 		return
 	_scoop_cooldown = maxf(0.0, _scoop_cooldown - delta)
+	_miss_feedback_cooldown = maxf(0.0, _miss_feedback_cooldown - delta)
 	_vibration_cooldown = maxf(0.0, _vibration_cooldown - delta)
 	_timer_ui_cooldown = maxf(0.0, _timer_ui_cooldown - delta)
 	_horn_cooldown = maxf(0.0, _horn_cooldown - delta)
 	_combo_timer = maxf(0.0, _combo_timer - delta)
+	_target_scan_timer = maxf(0.0, _target_scan_timer - delta)
+	_target_pulse = fposmod(_target_pulse + delta * 1.8, 1.0)
 	if _combo_timer <= 0.0:
 		_combo_blocks = 0
+	if _car_freed:
+		_car_freed_age += delta
 	_update_particles(delta)
+	_update_floating_texts(delta)
 
 	if not _is_finished:
 		_time_remaining = maxf(0.0, _time_remaining - delta)
@@ -139,6 +158,9 @@ func _process(delta: float) -> void:
 			keyboard_bucket += 1.0
 		var bucket_input := clampf(_bucket_axis + keyboard_bucket, -1.0, 1.0)
 		var bucket_center: Vector2 = _backhoe.call("get_bucket_center_global")
+		if _target_scan_timer <= 0.0:
+			_update_scoop_target(bucket_center)
+			_target_scan_timer = 0.06
 
 		if bucket_input < -0.25 and _bucket_load < _bucket_capacity and _scoop_cooldown <= 0.0:
 			_try_scoop(bucket_center)
@@ -186,10 +208,11 @@ func _draw() -> void:
 			sky_color = Color("89c3d2")
 			hill_color = Color("749568")
 			ground_color = Color("765840")
+	draw_rect(Rect2(-CAMERA_SHAKE_OVERSCAN, -CAMERA_SHAKE_OVERSCAN, 1280.0 + CAMERA_SHAKE_OVERSCAN * 2.0, 720.0 + CAMERA_SHAKE_OVERSCAN * 2.0), sky_color)
 	for band in range(24):
 		var progress := float(band) / 23.0
 		var lower_sky := sky_color.darkened(0.2) if _theme == "night" else sky_color.lightened(0.22)
-		draw_rect(Rect2(0.0, float(band) * 30.0, 1280.0, 32.0), sky_color.lerp(lower_sky, progress))
+		draw_rect(Rect2(-CAMERA_SHAKE_OVERSCAN, float(band) * 30.0, 1280.0 + CAMERA_SHAKE_OVERSCAN * 2.0, 32.0), sky_color.lerp(lower_sky, progress))
 	if _theme == "night":
 		for star in range(30):
 			var star_x := float((star * 173 + 39) % 1260)
@@ -201,26 +224,26 @@ func _draw() -> void:
 		_draw_game_cloud(Vector2(235.0, 145.0), 1.0)
 		_draw_game_cloud(Vector2(720.0, 205.0), 0.62)
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(0.0, 458.0), Vector2(175.0, 385.0), Vector2(335.0, 460.0), Vector2(510.0, 375.0),
-		Vector2(694.0, 452.0), Vector2(880.0, 382.0), Vector2(1050.0, 460.0), Vector2(1280.0, 374.0),
-		Vector2(1280.0, 590.0), Vector2(0.0, 590.0),
+		Vector2(-CAMERA_SHAKE_OVERSCAN, 458.0), Vector2(175.0, 385.0), Vector2(335.0, 460.0), Vector2(510.0, 375.0),
+		Vector2(694.0, 452.0), Vector2(880.0, 382.0), Vector2(1050.0, 460.0),
+		Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 374.0), Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 590.0), Vector2(-CAMERA_SHAKE_OVERSCAN, 590.0),
 	]), hill_color.darkened(0.12))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(0.0, 440.0), Vector2(210.0, 330.0), Vector2(395.0, 440.0),
+		Vector2(-CAMERA_SHAKE_OVERSCAN, 440.0), Vector2(210.0, 330.0), Vector2(395.0, 440.0),
 		Vector2(580.0, 345.0), Vector2(780.0, 440.0), Vector2(1045.0, 320.0),
-		Vector2(1280.0, 420.0), Vector2(1280.0, 590.0), Vector2(0.0, 590.0),
+		Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 420.0), Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 590.0), Vector2(-CAMERA_SHAKE_OVERSCAN, 590.0),
 	]), hill_color)
-	draw_rect(Rect2(0.0, 390.0, 1280.0, 185.0), Color(0.85, 0.89, 0.83, 0.055))
+	draw_rect(Rect2(-CAMERA_SHAKE_OVERSCAN, 390.0, 1280.0 + CAMERA_SHAKE_OVERSCAN * 2.0, 185.0), Color(0.85, 0.89, 0.83, 0.055))
 	_draw_theme_props()
 	if _theme == "night":
 		_draw_work_light()
-	draw_rect(Rect2(0.0, 575.0, 1280.0, 145.0), ground_color)
-	draw_rect(Rect2(0.0, 583.0, 1280.0, 137.0), ground_color.darkened(0.12))
-	draw_line(Vector2(0.0, 575.0), Vector2(1280.0, 575.0), Color("b59462"), 5.0)
-	draw_line(Vector2(0.0, 582.0), Vector2(1280.0, 582.0), Color("4d4133"), 2.0)
+	draw_rect(Rect2(-CAMERA_SHAKE_OVERSCAN, 575.0, 1280.0 + CAMERA_SHAKE_OVERSCAN * 2.0, 145.0 + CAMERA_SHAKE_OVERSCAN), ground_color)
+	draw_rect(Rect2(-CAMERA_SHAKE_OVERSCAN, 583.0, 1280.0 + CAMERA_SHAKE_OVERSCAN * 2.0, 137.0 + CAMERA_SHAKE_OVERSCAN), ground_color.darkened(0.12))
+	draw_line(Vector2(-CAMERA_SHAKE_OVERSCAN, 575.0), Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 575.0), Color("b59462"), 5.0)
+	draw_line(Vector2(-CAMERA_SHAKE_OVERSCAN, 582.0), Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, 582.0), Color("4d4133"), 2.0)
 	for stratum in range(4):
 		var stratum_y := 606.0 + float(stratum) * 27.0
-		draw_line(Vector2(0.0, stratum_y), Vector2(1280.0, stratum_y), Color(0.84, 0.72, 0.54, 0.1), 1.0)
+		draw_line(Vector2(-CAMERA_SHAKE_OVERSCAN, stratum_y), Vector2(1280.0 + CAMERA_SHAKE_OVERSCAN, stratum_y), Color(0.84, 0.72, 0.54, 0.1), 1.0)
 	for pebble in range(50):
 		var pebble_x := float((pebble * 173 + 47) % 1280)
 		var pebble_y := 594.0 + float((pebble * 37) % 115)
@@ -232,6 +255,7 @@ func _draw() -> void:
 	_draw_truck()
 	_draw_pipes()
 	_draw_soil()
+	_draw_scoop_target()
 	_draw_special_object()
 	_draw_particles()
 	if _theme == "rain":
@@ -255,31 +279,54 @@ func _seed_soil() -> void:
 	_initial_soil_count = _soil_cells.size()
 
 
+func _find_scoop_target(bucket_center: Vector2) -> Dictionary:
+	if _bucket_load >= _bucket_capacity:
+		return {"cell": Vector2i(-1, -1), "center": Vector2.ZERO, "distance": INF}
+	var target_cell := Vector2i(-1, -1)
+	var target_center := Vector2.ZERO
+	var closest_distance := SCOOP_REACH
+	for cell_key in _soil_cells.keys():
+		var cell: Vector2i = cell_key
+		var cell_center := Vector2(_soil_left + (float(cell.x) + 0.5) * _block_width, _soil_top + (float(cell.y) + 0.5) * _block_height)
+		if _is_pipe_cell(cell_center):
+			continue
+		var distance := bucket_center.distance_to(cell_center)
+		if distance < closest_distance:
+			closest_distance = distance
+			target_cell = cell
+			target_center = cell_center
+	return {"cell": target_cell, "center": target_center, "distance": closest_distance}
+
+
+func _update_scoop_target(bucket_center: Vector2) -> void:
+	var target: Dictionary = _find_scoop_target(bucket_center)
+	_scoop_target_cell = target.get("cell", Vector2i(-1, -1))
+
+
 func _try_scoop(bucket_center: Vector2) -> void:
 	var scooped := 0
+	var removed_centers := PackedVector2Array()
 	var block_limit := mini(2, _bucket_capacity - _bucket_load)
 	for _index in range(block_limit):
-		var closest_cell := Vector2i(-1, -1)
-		var closest_distance := 38.0
-		for cell_key in _soil_cells.keys():
-			var cell: Vector2i = cell_key
-			var cell_center := Vector2(_soil_left + (float(cell.x) + 0.5) * _block_width, _soil_top + (float(cell.y) + 0.5) * _block_height)
-			if _is_pipe_cell(cell_center):
-				continue
-			var distance := bucket_center.distance_to(cell_center)
-			if distance < closest_distance:
-				closest_distance = distance
-				closest_cell = cell
+		var target: Dictionary = _find_scoop_target(bucket_center)
+		var closest_cell: Vector2i = target.get("cell", Vector2i(-1, -1))
 		if closest_cell.x < 0:
 			break
 		_soil_cells.erase(closest_cell)
 		var removed_center := Vector2(_soil_left + (float(closest_cell.x) + 0.5) * _block_width, _soil_top + (float(closest_cell.y) + 0.5) * _block_height)
+		removed_centers.append(removed_center)
 		_on_block_removed(closest_cell, removed_center)
 		scooped += 1
 
 	if scooped == 0:
 		_scoop_cooldown = 0.08
+		if _miss_feedback_cooldown <= 0.0:
+			_miss_feedback_cooldown = 1.15
+			_backhoe.call("react_to_miss")
+			_spawn_floating_text(bucket_center + Vector2(0.0, -26.0), str(_locale.call("text", "bucket_missed")), Color("f5c476"), 19)
+			_audio.call("play_tone", 175.0, 0.07, -19.0, "sine")
 		return
+	var clean_scoop := bucket_center.distance_to(removed_centers[0]) <= CLEAN_SCOOP_REACH
 
 	_bucket_load += scooped
 	_scoop_cooldown = 0.16
@@ -292,11 +339,20 @@ func _try_scoop(bucket_center: Vector2) -> void:
 		if earned_bonus > 0:
 			_combo_bonus_coins += earned_bonus
 			_audio.call("play_combo")
-	_spawn_dig_effect(bucket_center, scooped)
-	_trigger_shake(3.0)
+			_spawn_floating_text(bucket_center + Vector2(0.0, -40.0), "+%d %s" % [earned_bonus, str(_locale.call("text", "coins"))], Color("ffe17a"), 27)
+	_spawn_dig_effect(removed_centers, bucket_center)
+	_spawn_floating_text(bucket_center + Vector2(0.0, -8.0), "+%d %s" % [scooped, str(_locale.call("text", "bucket"))], Color("fff0c1"), 23)
+	if clean_scoop and _clean_scoop_bonus_coins < CLEAN_SCOOP_COIN_CAP:
+		_clean_scoops += 1
+		_clean_scoop_bonus_coins += CLEAN_SCOOP_COIN_BONUS
+		_spawn_floating_text(bucket_center + Vector2(0.0, -76.0), "%s +%d %s" % [str(_locale.call("text", "clean_scoop")), CLEAN_SCOOP_COIN_BONUS, str(_locale.call("text", "coin_one"))], Color("ffe17a"), 25)
+	_trigger_shake(3.0 + float(scooped) * 0.8)
 	_vibrate_on_scoop()
 	_audio.call("play_dig")
+	_backhoe.call("trigger_scoop_recoil", scooped)
 	_backhoe.call("set_bucket_fill", float(_bucket_load) / float(_bucket_capacity))
+	_target_scan_timer = 0.0
+	_update_scoop_target(bucket_center)
 	_refresh_load_text()
 	_refresh_level_text()
 
@@ -314,6 +370,9 @@ func _dump_into_truck(bucket_center: Vector2) -> void:
 	if dumped >= 12:
 		_perfect_dumps += 1
 		_trigger_shake(9.0)
+		_spawn_floating_text(bucket_center + Vector2(0.0, -52.0), "PERFECT! +5 %s" % str(_locale.call("text", "coins")), Color("ffe17a"), 28)
+	else:
+		_spawn_floating_text(bucket_center + Vector2(0.0, -36.0), "+%d %s" % [dumped, str(_locale.call("text", "truck"))], Color("b9f1cb"), 25)
 	if _vibration_enabled and OS.has_feature("android"):
 		Input.vibrate_handheld(36, 0.45)
 	_backhoe.call("set_bucket_fill", float(_bucket_load) / float(_bucket_capacity))
@@ -335,11 +394,22 @@ func _refresh_level_text() -> void:
 		mission_status += " | %s x%d" % [str(_locale.call("text", "dig_streak")), _combo_blocks]
 	if _combo_bonus_coins > 0:
 		mission_status += "  +%d %s" % [_combo_bonus_coins, str(_locale.call("text", "coins"))]
+	if _clean_scoops > 0:
+		mission_status += " | %s x%d" % [str(_locale.call("text", "clean_scoop")), _clean_scoops]
 	_hud.call("set_level_status", level_number, localized_name, _time_remaining, _truck_target, _truck_load, mission_status)
 
 
 func _mission_status() -> String:
 	match _theme:
+		"learn":
+			if _truck_load >= _truck_target:
+				return str(_locale.call("text", "tutorial_complete"))
+			if _bucket_load > 0:
+				var bucket_center: Vector2 = _backhoe.call("get_bucket_center_global")
+				if _truck_zone.has_point(bucket_center):
+					return str(_locale.call("text", "tutorial_dump"))
+				return str(_locale.call("text", "tutorial_deliver"))
+			return str(_locale.call("text", "tutorial_dig"))
 		"wedding":
 			return str(_locale.call("text", "wedding_car_free")) if _car_freed else str(_locale.call("text", "dig_near_car"))
 		"treasure":
@@ -369,6 +439,8 @@ func _apply_level_data() -> void:
 	_combo_blocks = 0
 	_combo_timer = 0.0
 	_combo_bonus_coins = 0
+	_clean_scoop_bonus_coins = 0
+	_clean_scoops = 0
 	var pipe_data: Variant = _level_data.get("pipes", [])
 	_pipes = pipe_data if pipe_data is Array else []
 	_treasure_cell = Vector2i(int(_special_object.get("cell_x", -1)), int(_special_object.get("cell_y", -1)))
@@ -376,6 +448,7 @@ func _apply_level_data() -> void:
 	_treasure_found = false
 	_car_blocks_cleared = 0
 	_car_freed = false
+	_car_freed_age = 0.0
 	var terrain: Dictionary = _level_data.get("terrain", {})
 	_soil_left = float(terrain.get("start_x", 520.0))
 	_soil_top = float(terrain.get("top_y", 568.0))
@@ -423,6 +496,7 @@ func _finish_level() -> void:
 	var bonus_coins := _treasure_bonus if _treasure_found else 0
 	bonus_coins += _perfect_dumps * 5
 	bonus_coins += _combo_bonus_coins
+	bonus_coins += _clean_scoop_bonus_coins
 	var result: Dictionary = _level_manager.call("finish_level", _level_data, elapsed, _truck_load, bonus_coins, _is_mission_complete())
 	_hud.call("show_result", result, int(_level_data.get("number", 1)), OS.has_feature("android"))
 	level_finished.emit(result)
@@ -444,15 +518,36 @@ func _trigger_shake(strength: float) -> void:
 	_shake_strength = maxf(_shake_strength, strength)
 
 
-func _spawn_dig_effect(origin: Vector2, block_count: int) -> void:
-	for index in range(block_count + 5):
-		var is_lump := index < block_count + 1
-		var particle_color := Color("936d3e") if is_lump else Color("d4b881")
-		var initial_velocity := Vector2(randf_range(-90.0, 90.0), randf_range(-180.0, -35.0))
-		var gravity := 540.0 if is_lump else 230.0
-		var lifetime := randf_range(0.32, 0.58) if is_lump else randf_range(0.22, 0.4)
-		var particle_size := randf_range(3.5, 6.0) if is_lump else randf_range(2.0, 4.0)
-		_add_particle(origin, initial_velocity, gravity, lifetime, particle_size, is_lump, particle_color)
+func _spawn_dig_effect(removed_centers: PackedVector2Array, bucket_center: Vector2) -> void:
+	for removed_center in removed_centers:
+		for chunk_index in range(2):
+			_add_scoop_chunk(removed_center, bucket_center, randf_range(4.0, 7.0), Color("936d3e") if chunk_index == 0 else Color("b4864d"))
+		for _dust_index in range(2):
+			var dust_velocity := Vector2(randf_range(-75.0, 75.0), randf_range(-95.0, -25.0))
+			_add_particle(removed_center, dust_velocity, 150.0, randf_range(0.24, 0.42), randf_range(2.5, 4.5), false, Color("d4b881"))
+	for _index in range(4):
+		var bucket_dust_velocity := Vector2(randf_range(-80.0, 80.0), randf_range(-125.0, -45.0))
+		_add_particle(bucket_center, bucket_dust_velocity, 210.0, randf_range(0.28, 0.44), randf_range(3.0, 5.0), false, Color("d9bd86"))
+
+
+func _add_scoop_chunk(origin: Vector2, target: Vector2, chunk_size: float, chunk_color: Color) -> void:
+	var start := origin + Vector2(randf_range(-6.0, 6.0), randf_range(-5.0, 5.0))
+	var finish := target + Vector2(randf_range(-8.0, 8.0), randf_range(-6.0, 6.0))
+	var duration := randf_range(0.2, 0.3)
+	_particles.append({
+		"position": start,
+		"flight_start": start,
+		"flight_target": finish,
+		"flight_duration": duration,
+		"velocity": Vector2.ZERO,
+		"gravity": 0.0,
+		"age": 0.0,
+		"lifetime": duration + 0.06,
+		"size": chunk_size,
+		"is_lump": true,
+		"color": chunk_color,
+		"rotation": randf_range(-0.6, 0.6),
+	})
 
 
 func _spawn_dump_effect(origin: Vector2, dumped: int) -> void:
@@ -476,6 +571,43 @@ func _add_particle(origin: Vector2, velocity: Vector2, gravity: float, lifetime:
 	})
 
 
+func _spawn_floating_text(origin: Vector2, message: String, color: Color, font_size: int) -> void:
+	if _floating_texts.size() >= 8:
+		_floating_texts.pop_front()
+	var stack_count := 0
+	for existing in _floating_texts:
+		var existing_position: Vector2 = existing.get("position", Vector2.ZERO)
+		if float(existing.get("age", 1.0)) < 0.58 and absf(existing_position.x - origin.x) < 150.0 and absf(existing_position.y - origin.y) < 120.0:
+			stack_count += 1
+	var feedback_origin := origin
+	feedback_origin.y = minf(feedback_origin.y, 430.0)
+	_floating_texts.append({
+		"position": feedback_origin + Vector2(0.0, -float(stack_count) * 76.0),
+		"message": message,
+		"color": color,
+		"font_size": font_size,
+		"age": 0.0,
+		"lifetime": 0.8,
+	})
+	if _hud != null:
+		_hud.call("set_feedback", _floating_texts)
+
+
+func _update_floating_texts(delta: float) -> void:
+	for index in range(_floating_texts.size() - 1, -1, -1):
+		var floating_text: Dictionary = _floating_texts[index]
+		var age := float(floating_text["age"]) + delta
+		if age >= float(floating_text["lifetime"]):
+			_floating_texts.remove_at(index)
+			continue
+		var position: Vector2 = floating_text["position"]
+		floating_text["position"] = position + Vector2(0.0, -38.0 * delta)
+		floating_text["age"] = age
+		_floating_texts[index] = floating_text
+	if _hud != null:
+		_hud.call("set_feedback", _floating_texts)
+
+
 func _update_particles(delta: float) -> void:
 	for index in range(_particles.size() - 1, -1, -1):
 		var particle: Dictionary = _particles[index]
@@ -483,11 +615,21 @@ func _update_particles(delta: float) -> void:
 		if age >= float(particle["lifetime"]):
 			_particles.remove_at(index)
 			continue
-		var velocity: Vector2 = particle["velocity"]
-		velocity.y += float(particle["gravity"]) * delta
-		particle["velocity"] = velocity
-		var particle_position: Vector2 = particle["position"]
-		particle["position"] = particle_position + velocity * delta
+		if particle.has("flight_target"):
+			var duration := float(particle["flight_duration"])
+			var progress := clampf(age / duration, 0.0, 1.0)
+			var start: Vector2 = particle["flight_start"]
+			var finish: Vector2 = particle["flight_target"]
+			var control := start.lerp(finish, 0.5) + Vector2(0.0, -26.0)
+			var inverse := 1.0 - progress
+			particle["position"] = start * inverse * inverse + control * 2.0 * inverse * progress + finish * progress * progress
+			particle["rotation"] = float(particle.get("rotation", 0.0)) + delta * 8.0
+		else:
+			var velocity: Vector2 = particle["velocity"]
+			velocity.y += float(particle["gravity"]) * delta
+			particle["velocity"] = velocity
+			var particle_position: Vector2 = particle["position"]
+			particle["position"] = particle_position + velocity * delta
 		particle["age"] = age
 		_particles[index] = particle
 
@@ -499,7 +641,11 @@ func _draw_particles() -> void:
 		var particle_position: Vector2 = particle["position"]
 		var particle_size := float(particle["size"])
 		if bool(particle["is_lump"]):
-			draw_rect(Rect2(particle_position - Vector2.ONE * particle_size, Vector2.ONE * particle_size * 2.0), particle_color)
+			var angle := float(particle.get("rotation", 0.0))
+			var corners := PackedVector2Array()
+			for corner in [Vector2(-particle_size, -particle_size), Vector2(particle_size, -particle_size), Vector2(particle_size, particle_size), Vector2(-particle_size, particle_size)]:
+				corners.append(particle_position + corner.rotated(angle))
+			draw_colored_polygon(corners, particle_color)
 		else:
 			draw_circle(particle_position, particle_size, particle_color)
 
@@ -522,6 +668,19 @@ func _draw_soil() -> void:
 			draw_line(cell_position + Vector2(9.0, 8.0), cell_position + Vector2(13.0, 12.0), block_color.darkened(0.2), 1.0)
 		if surface_seed % 5 == 0:
 			draw_circle(cell_position + Vector2(21.0, 7.0), 1.2, block_color.lightened(0.16))
+
+
+func _draw_scoop_target() -> void:
+	if _scoop_target_cell.x < 0:
+		return
+	var target_position := Vector2(_soil_left + float(_scoop_target_cell.x) * _block_width, _soil_top + float(_scoop_target_cell.y) * _block_height)
+	var target_center := target_position + Vector2(_block_width, _block_height) * 0.5
+	var pulse := 0.5 + sin(_target_pulse * TAU) * 0.5
+	draw_rect(Rect2(target_position, Vector2(_block_width - 1.0, _block_height - 1.0)), Color(1.0, 0.79, 0.3, 0.16 + pulse * 0.12))
+	draw_rect(Rect2(target_position - Vector2(2.0, 2.0), Vector2(_block_width + 3.0, _block_height + 3.0)), Color("fff0a0"), false, 2.0 + pulse)
+	if _backhoe != null:
+		var bucket_center: Vector2 = _backhoe.call("get_bucket_center_global")
+		draw_line(bucket_center, target_center, Color(1.0, 0.9, 0.58, 0.26 + pulse * 0.28), 1.5 + pulse, true)
 
 
 func _draw_truck() -> void:
@@ -613,7 +772,12 @@ func _on_block_removed(cell: Vector2i, cell_center: Vector2) -> void:
 			_car_blocks_cleared += 1
 			if _car_blocks_cleared >= 5:
 				_car_freed = true
-				_trigger_shake(6.0)
+				_car_freed_age = 0.0
+				_floating_texts.clear()
+				_spawn_wedding_celebration(car_position + Vector2(0.0, -30.0))
+				_spawn_floating_text(car_position + Vector2(0.0, -58.0), str(_locale.call("text", "wedding_rescue")), Color("ffe17a"), 27)
+				_audio.call("play_horn", _horn_style)
+				_trigger_shake(7.0)
 	_refresh_level_text()
 
 
@@ -622,6 +786,15 @@ func _spawn_treasure_effect(origin: Vector2) -> void:
 		var angle := TAU * float(index) / 16.0
 		var velocity := Vector2.RIGHT.rotated(angle) * randf_range(65.0, 155.0)
 		_add_particle(origin, velocity, 160.0, randf_range(0.45, 0.7), randf_range(3.0, 5.0), false, Color("ffdc61"))
+
+
+func _spawn_wedding_celebration(origin: Vector2) -> void:
+	var confetti_colors: Array[Color] = [Color("ed6f7f"), Color("f2c14e"), Color("75b59a"), Color("8c83d4"), Color("f1e8cc")]
+	for index in range(28):
+		var angle := -PI + TAU * float(index) / 28.0
+		var speed := randf_range(95.0, 230.0)
+		var velocity := Vector2.RIGHT.rotated(angle) * speed + Vector2(0.0, -60.0)
+		_add_particle(origin, velocity, 300.0, randf_range(0.65, 1.05), randf_range(3.5, 6.5), false, confetti_colors[index % confetti_colors.size()])
 
 
 func _is_pipe_cell(point: Vector2) -> bool:
@@ -633,7 +806,11 @@ func _is_pipe_cell(point: Vector2) -> bool:
 
 
 func _draw_theme_props() -> void:
-	if _theme == "village":
+	if _theme == "wedding":
+		_draw_wedding_decor()
+		if _car_freed:
+			_draw_wedding_guests()
+	elif _theme == "village":
 		_draw_house(75.0, 466.0, Color("c86f4e"))
 		_draw_house(1085.0, 454.0, Color("e0b967"))
 	elif _theme == "works_yard":
@@ -647,6 +824,41 @@ func _draw_theme_props() -> void:
 		_draw_cactus(Vector2(1140.0, 575.0))
 	elif _theme == "crowd":
 		_draw_crowd()
+
+
+func _draw_wedding_decor() -> void:
+	var garland_start := Vector2(505.0, 344.0)
+	var garland_end := Vector2(1045.0, 344.0)
+	draw_line(garland_start, Vector2(775.0, 377.0), Color("755048"), 3.0, true)
+	draw_line(Vector2(775.0, 377.0), garland_end, Color("755048"), 3.0, true)
+	var pennant_colors: Array[Color] = [Color("e66876"), Color("f4c55b"), Color("72b49b"), Color("8e82cf")]
+	for index in range(13):
+		var ratio := float(index) / 12.0
+		var pennant := garland_start.lerp(garland_end, ratio)
+		pennant.y += 33.0 * sin(PI * ratio)
+		draw_colored_polygon(PackedVector2Array([
+			pennant + Vector2(-10.0, 2.0), pennant + Vector2(10.0, 2.0), pennant + Vector2(0.0, 22.0),
+		]), pennant_colors[index % pennant_colors.size()])
+	for balloon_index in range(4):
+		var balloon_position := Vector2(545.0 + float(balloon_index) * 26.0, 430.0 - float(balloon_index % 2) * 8.0)
+		var balloon_color := pennant_colors[balloon_index]
+		draw_circle(balloon_position, 10.0, balloon_color)
+		draw_line(balloon_position + Vector2(0.0, 10.0), balloon_position + Vector2(3.0, 42.0), Color("755048"), 1.5)
+
+
+func _draw_wedding_guests() -> void:
+	var shirt_colors: Array[Color] = [Color("e66876"), Color("f4c55b"), Color("72b49b"), Color("8e82cf"), Color("f1e8cc")]
+	for guest in range(11):
+		var guest_x := 770.0 + float(guest) * 27.0
+		var ground_y := 570.0 + float(guest % 2) * 4.0
+		var shirt := shirt_colors[guest % shirt_colors.size()]
+		draw_circle(Vector2(guest_x, ground_y - 28.0), 8.0, Color("81573f"))
+		draw_circle(Vector2(guest_x - 2.0, ground_y - 30.0), 2.0, Color("f4d0ad"))
+		draw_rect(Rect2(guest_x - 8.0, ground_y - 20.0, 16.0, 20.0), shirt)
+		draw_line(Vector2(guest_x - 6.0, ground_y - 16.0), Vector2(guest_x - 16.0, ground_y - 35.0), shirt, 4.0, true)
+		draw_line(Vector2(guest_x + 6.0, ground_y - 16.0), Vector2(guest_x + 15.0, ground_y - 37.0), shirt, 4.0, true)
+		draw_line(Vector2(guest_x - 4.0, ground_y), Vector2(guest_x - 5.0, ground_y + 5.0), Color("34393a"), 3.0, true)
+		draw_line(Vector2(guest_x + 4.0, ground_y), Vector2(guest_x + 5.0, ground_y + 5.0), Color("34393a"), 3.0, true)
 
 
 func _draw_house(x: float, ground_y: float, wall_color: Color) -> void:
@@ -706,7 +918,9 @@ func _draw_special_object() -> void:
 	var object_type := str(_special_object.get("type", ""))
 	if object_type == "wedding_car":
 		var car_position := Vector2(float(_special_object.get("x", 650.0)), float(_special_object.get("y", 534.0)))
-		var lift := -10.0 if _car_freed else 0.0
+		var lift := -6.0 if _car_freed else 0.0
+		if _car_freed and _car_freed_age < 0.8:
+			lift -= sin(_car_freed_age / 0.8 * PI) * 18.0
 		var body_color := Color("f6eee0") if _car_freed else Color("d8d0c1")
 		draw_rect(Rect2(car_position.x - 54.0, car_position.y - 22.0 + lift, 108.0, 30.0), body_color)
 		draw_colored_polygon(PackedVector2Array([
@@ -718,6 +932,10 @@ func _draw_special_object() -> void:
 		for flower in range(7):
 			var flower_x := car_position.x - 28.0 + float(flower) * 9.0
 			draw_circle(Vector2(flower_x, car_position.y - 48.0 + lift), 3.5, Color("e86d7a"))
+		draw_line(Vector2(car_position.x - 48.0, car_position.y - 18.0 + lift), Vector2(car_position.x + 46.0, car_position.y - 18.0 + lift), Color("e5ad55"), 4.0, true)
+		draw_circle(Vector2(car_position.x + 48.0, car_position.y - 20.0 + lift), 6.0, Color("e86d7a"))
+		draw_circle(Vector2(car_position.x + 54.0, car_position.y - 24.0 + lift), 4.0, Color("f1d26b"))
+		draw_circle(Vector2(car_position.x + 54.0, car_position.y - 16.0 + lift), 4.0, Color("f1d26b"))
 	elif object_type == "treasure" and _treasure_found:
 		var chest_position := Vector2(_soil_left + (float(_treasure_cell.x) + 0.5) * _block_width, _soil_top + (float(_treasure_cell.y) + 0.5) * _block_height)
 		draw_rect(Rect2(chest_position - Vector2(18.0, 15.0), Vector2(36.0, 27.0)), Color("a3652d"))

@@ -12,7 +12,7 @@ The default desktop controls are **A/D** for the arm, **W/S** for the dipper, **
 
 ## Verify the project
 
-Run the headless smoke check with Godot 4.8 to validate the ten level JSON files, menu routes, digging streaks and rewards, truck loading and mission progress, level rewards, pause behavior, keyboard navigation, compact result layouts, save validation, and the four locale dictionaries:
+Run the headless smoke check with Godot 4.8 to validate the ten level JSON files, the Play transition, mouse-driven joystick deadzone and release, drive buttons, Arabic menu and control alignment, compact landscape HUD spacing and load meter, localized missed-scoop reactions, digging streaks and rewards, truck loading and mission progress, result stars and actions, pause behavior, keyboard navigation, compact result layouts, save validation, and the four locale dictionaries:
 
 ```powershell
 godot --headless --path . --script res://tests/gameplay_smoke.gd
@@ -20,7 +20,7 @@ godot --headless --path . --script res://tests/gameplay_smoke.gd
 
 ## Gameplay loop
 
-Dig blocks into the bucket, drive to the truck, lift the arm, then dump the load. The bucket holds 12 blocks and the truck holds 40. Blocks create dust, falling dirt pieces, camera shake, and Android vibration. Each job has a timer and a truck target. Successful jobs award stars and coins. Garage horns can be sounded with the on-screen horn button; each owned horn has a distinct generated tone.
+Dig blocks into the bucket, drive to the truck, lift the arm, then dump the load. The bucket holds 12 blocks and the truck holds 40. The nearest reachable block highlights, clods arc into the bucket, and the bucket kicks on contact. Accurate scoops earn a small capped coin bonus. Missed scoops get a short localized hint and a startled operator reaction, rate-limited so a held control does not spam the screen. Digging also gives floating callouts, camera shake with overscan, dust, and Android vibration. The HUD reflows on compact landscape screens and shows exact truck progress; the home screen shows the selected level, stars, and coins. Result panels feature three star slots and styled next, retry, home, and share actions. Level 1 gives contextual instructions for scooping, carrying, and dumping in all four languages. The wedding-car job adds a decorated rescue scene, a bounce, confetti, cheering guests, and a hero callout when the car is freed. Each job has a timer and truck target. Successful jobs award stars and coins. Garage horns can be sounded with the on-screen horn button; each owned horn has a distinct generated tone.
 
 Keep scooping within 1.5 seconds to build a digging streak: every six blocks earns 3 bonus coins, up to 30 per job. The HUD shows progress toward the truck target. Full bucket dumps award an additional perfect-dump bonus. Procedural UI, digging, dumping, streak, success, and failure sounds are generated at runtime, so the package remains lightweight and requires no copyrighted audio assets.
 
@@ -39,6 +39,8 @@ Keep scooping within 1.5 seconds to build a digging streak: every six blocks ear
 ## Export
 
 Install the Godot 4.8 export templates. For Android, configure the Android SDK and Java 17 in Godot Editor Settings. The Android preset uses the Gradle build, includes 32-bit and 64-bit ARM, and has the AdMob plugin enabled.
+
+On Windows, `tools/export_android.ps1` selects a compatible JDK, exports `build/android/KhudaiKing-debug.apk`, and can install it with `-Install`. Connect an Android phone with USB debugging enabled and accept its RSA prompt before using the install option. The first Gradle build needs network access to resolve Android dependencies.
 
 ```powershell
 godot --headless --path . --editor --quit

@@ -19,10 +19,13 @@ var _boom_velocity := 0.0
 var _stick_velocity := 0.0
 var _bucket_velocity := 0.0
 var _wheel_rotation := 0.0
+var _bucket_wobble := 0.0
 var _boom_angle := -3.05
 var _stick_angle := 3.55
 var _bucket_angle := 0.0
 var _bucket_fill := 0.0
+var _operator_phase := 0.0
+var _operator_reaction_time := 0.0
 var _body_color := Color("f2b928")
 var _body_shade := Color("d99416")
 
@@ -52,6 +55,17 @@ func stop_motion() -> void:
 	_boom_velocity = 0.0
 	_stick_velocity = 0.0
 	_bucket_velocity = 0.0
+	_bucket_wobble = 0.0
+
+
+func trigger_scoop_recoil(scoop_strength: int = 1) -> void:
+	_bucket_wobble = minf(_bucket_wobble + float(scoop_strength) * 0.12, 0.4)
+	queue_redraw()
+
+
+func react_to_miss() -> void:
+	_operator_reaction_time = 1.1
+	queue_redraw()
 
 
 func set_bucket_fill(fill: float) -> void:
@@ -75,6 +89,8 @@ func get_bucket_center_global() -> Vector2:
 
 
 func _process(delta: float) -> void:
+	_operator_phase = fposmod(_operator_phase + delta * 2.4, TAU)
+	_operator_reaction_time = maxf(0.0, _operator_reaction_time - delta)
 	var keyboard_boom := 0.0
 	if Input.is_key_pressed(KEY_A):
 		keyboard_boom -= 1.0
@@ -126,6 +142,7 @@ func _process(delta: float) -> void:
 	_bucket_angle = clampf(requested_bucket_angle, -1.15, 1.15)
 	if not is_equal_approx(_bucket_angle, requested_bucket_angle):
 		_bucket_velocity = 0.0
+	_bucket_wobble = move_toward(_bucket_wobble, 0.0, 2.8 * delta)
 	queue_redraw()
 
 
@@ -217,6 +234,7 @@ func _draw_cab() -> void:
 	draw_polyline(PackedVector2Array([
 		Vector2(68.0, -82.0), Vector2(79.0, -82.0), Vector2(99.0, -28.0), Vector2(68.0, -28.0), Vector2(68.0, -82.0),
 	]), Color("354243"), 3.0, true)
+	_draw_operator()
 	draw_line(Vector2(31.0, -74.0), Vector2(49.0, -59.0), Color(0.91, 0.98, 0.96, 0.62), 2.0)
 	draw_line(Vector2(73.0, -75.0), Vector2(89.0, -55.0), Color(0.91, 0.98, 0.96, 0.5), 2.0)
 	draw_rect(Rect2(46.0, -46.0, 8.0, 20.0), Color("3b4444"))
@@ -230,6 +248,41 @@ func _draw_cab() -> void:
 	draw_rect(Rect2(110.0, -74.0, 9.0, 5.0), Color("7fc4cf"))
 	draw_rect(Rect2(73.0, -105.0, 12.0, 7.0), Color("343d3e"))
 	draw_circle(Vector2(79.0, -109.0), 5.0, Color("d84f3f"))
+
+
+func _draw_operator() -> void:
+	var bob := sin(_operator_phase) * 0.8
+	var face_center := Vector2(42.0, -60.0 + bob)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(32.0, -50.0 + bob), Vector2(36.0, -53.0 + bob), Vector2(48.0, -53.0 + bob),
+		Vector2(54.0, -47.0 + bob), Vector2(56.0, -29.0), Vector2(30.0, -29.0),
+	]), Color("397b91"))
+	var wave := sin(_operator_phase * 3.1) * 2.0
+	draw_line(Vector2(51.0, -47.0 + bob), Vector2(55.0, -57.0 + bob + wave), Color("bc7655"), 4.0, true)
+	draw_circle(Vector2(55.0, -58.0 + bob + wave), 3.0, Color("d39268"))
+	draw_circle(face_center + Vector2(-8.0, 0.0), 2.0, Color("b8704e"))
+	draw_circle(face_center + Vector2(8.0, 0.0), 2.0, Color("b8704e"))
+	draw_circle(face_center, 8.5, Color("c67e57"))
+	if _operator_reaction_time > 0.0:
+		for eye_x in [-3.0, 3.0]:
+			draw_circle(face_center + Vector2(eye_x, -1.0), 2.2, Color("fff5df"))
+			draw_circle(face_center + Vector2(eye_x, -1.0), 0.9, Color("303839"))
+			draw_line(face_center + Vector2(eye_x - 2.0, -4.0), face_center + Vector2(eye_x + 1.0, -5.0), Color("303839"), 1.5, true)
+		draw_circle(face_center + Vector2(0.0, 4.1), 2.3, Color("473431"))
+		draw_circle(face_center + Vector2(0.0, 4.1), 1.1, Color("e1a078"))
+	else:
+		draw_circle(face_center + Vector2(-3.0, -1.0), 1.1, Color("303839"))
+		draw_circle(face_center + Vector2(3.0, -1.0), 1.1, Color("303839"))
+		draw_arc(face_center + Vector2(0.0, 1.0), 3.3, 0.2, PI - 0.2, 14, Color("59372f"), 1.5, true)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(29.0, -66.0 + bob), Vector2(30.0, -74.0 + bob), Vector2(35.0, -79.0 + bob),
+		Vector2(47.0, -79.0 + bob), Vector2(53.0, -73.0 + bob), Vector2(55.0, -66.0 + bob),
+	]), Color("f4c543"))
+	draw_polyline(PackedVector2Array([
+		Vector2(29.0, -66.0 + bob), Vector2(30.0, -74.0 + bob), Vector2(35.0, -79.0 + bob),
+		Vector2(47.0, -79.0 + bob), Vector2(53.0, -73.0 + bob), Vector2(55.0, -66.0 + bob),
+	]), Color("735224"), 1.5, true)
+	draw_line(Vector2(27.0, -66.0 + bob), Vector2(57.0, -66.0 + bob), Color("e1ab32"), 2.0, true)
 
 
 func _draw_arm() -> void:
@@ -255,7 +308,7 @@ func _draw_arm() -> void:
 	draw_circle(boom_end, 10.0, Color("30393a"))
 	draw_circle(boom_end, 5.0, Color("bcc4c1"))
 	draw_circle(wrist, 8.0, Color("30393a"))
-	_draw_bucket(wrist, bucket_world_angle)
+	_draw_bucket(wrist, bucket_world_angle + _bucket_wobble)
 
 
 func _draw_hydraulic_cylinder(base: Vector2, tip: Vector2, width: float) -> void:
